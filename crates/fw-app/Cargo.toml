@@ -1,0 +1,10 @@
+[package]
+name = "fw-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Tauri v2 desktop application for File Wheel"
+
+[dependencies]
+fw-converter.workspace = true
+fw-win32.workspace = true

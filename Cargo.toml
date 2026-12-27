@@ -1,0 +1,17 @@
+[workspace]
+members = [
+    "crates/fw-converter",
+    "crates/fw-win32",
+    "crates/fw-app",
+]
+default-members = ["crates/fw-app"]
+resolver = "2"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+
+[workspace.dependencies]
+fw-converter = { path = "crates/fw-converter" }
+fw-win32 = { path = "crates/fw-win32" }

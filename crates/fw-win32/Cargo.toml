@@ -1,0 +1,8 @@
+[package]
+name = "fw-win32"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Windows low-level mouse hook and File Explorer/Desktop shell integration for File Wheel"
+
+[dependencies]

@@ -1,0 +1,8 @@
+[package]
+name = "fw-converter"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Core offline image conversion engine for File Wheel"
+
+[dependencies]

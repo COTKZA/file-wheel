@@ -1,0 +1,76 @@
+use std::path::Path;
+
+/// Supported target image formats displayed on the radial wheel.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ImageFormat {
+    Png,
+    Jpg,
+    Webp,
+    Pdf,
+    Ico,
+    Bmp,
+}
+
+impl ImageFormat {
+    pub const ALL: [ImageFormat; 6] = [
+        ImageFormat::Png,
+        ImageFormat::Jpg,
+        ImageFormat::Webp,
+        ImageFormat::Pdf,
+        ImageFormat::Ico,
+        ImageFormat::Bmp,
+    ];
+
+    /// Primary lowercase file extension without leading dot.
+    pub const fn extension(self) -> &'static str {
+        match self {
+            Self::Png => "png",
+            Self::Jpg => "jpg",
+            Self::Webp => "webp",
+            Self::Pdf => "pdf",
+            Self::Ico => "ico",
+            Self::Bmp => "bmp",
+        }
+    }
+
+    /// Uppercase display label for the wheel slice.
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Png => "PNG",
+            Self::Jpg => "JPG",
+            Self::Webp => "WEBP",
+            Self::Pdf => "PDF",
+            Self::Ico => "ICO",
+            Self::Bmp => "BMP",
+        }
+    }
+
+    /// Parse a file extension (case-insensitive, with or without leading dot).
+    pub fn from_extension(ext: &str) -> Option<Self> {
+        let normalized = ext.trim().trim_start_matches('.').to_ascii_lowercase();
+        match normalized.as_str() {
+            "png" => Some(Self::Png),
+            "jpg" | "jpeg" => Some(Self::Jpg),
+            "webp" => Some(Self::Webp),
+            "pdf" => Some(Self::Pdf),
+            "ico" => Some(Self::Ico),
+            "bmp" => Some(Self::Bmp),
+            _ => None,
+        }
+    }
+
+    /// Detect format from a file path's extension.
+    pub fn from_path(path: &Path) -> Option<Self> {
+        path.extension()
+            .and_then(|e| e.to_str())
+            .and_then(Self::from_extension)
+    }
+
+    /// Return all target formats, hiding `source` format when provided.
+    pub fn targets_excluding(source: Option<Self>) -> Vec<Self> {
+        Self::ALL
+            .into_iter()
+            .filter(|fmt| Some(*fmt) != source)
+            .collect()
+    }
+}
