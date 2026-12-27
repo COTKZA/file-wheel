@@ -1,6 +1,157 @@
+use tauri::{
+    menu::{Menu, MenuItem, PredefinedMenuItem},
+    tray::TrayIconBuilder,
+    AppHandle, Manager, Runtime,
+};
+use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
+use tauri_plugin_updater::UpdaterExt;
+
+use crate::state::AppState;
+
+const MENU_TOGGLE_PAUSE: &str = "toggle_pause";
+const MENU_CHECK_UPDATES: &str = "check_updates";
+const MENU_QUIT: &str = "quit";
+
 /// Actions exposed in the Windows System Tray menu.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TrayAction {
     TogglePause,
+    CheckForUpdates,
     Quit,
+}
+
+impl TrayAction {
+    pub fn from_menu_id(id: &str) -> Option<Self> {
+        match id {
+            MENU_TOGGLE_PAUSE => Some(Self::TogglePause),
+            MENU_CHECK_UPDATES => Some(Self::CheckForUpdates),
+            MENU_QUIT => Some(Self::Quit),
+            _ => None,
+        }
+    }
+}
+
+/// Build and register the Windows System Tray icon and menu.
+pub fn setup_tray<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
+    let toggle_pause = MenuItem::with_id(app, MENU_TOGGLE_PAUSE, "Pause", true, None::<&str>)?;
+    let check_updates = MenuItem::with_id(
+        app,
+        MENU_CHECK_UPDATES,
+        "Check for Updates",
+        true,
+        None::<&str>,
+    )?;
+    let separator = PredefinedMenuItem::separator(app)?;
+    let quit = MenuItem::with_id(app, MENU_QUIT, "Quit", true, None::<&str>)?;
+
+    let menu = Menu::with_items(app, &[&toggle_pause, &check_updates, &separator, &quit])?;
+    let toggle_item_handle = toggle_pause.clone();
+
+    let mut builder = TrayIconBuilder::new()
+        .menu(&menu)
+        .tooltip("File Wheel")
+        .show_menu_on_left_click(false)
+        .on_menu_event(move |app, event| {
+            let Some(action) = TrayAction::from_menu_id(event.id.as_ref()) else {
+                return;
+            };
+
+            match action {
+                TrayAction::TogglePause => {
+                    if let Some(state) = app.try_state::<std::sync::Mutex<AppState>>() {
+                        if let Ok(mut guard) = state.lock() {
+                            guard.paused = !guard.paused;
+                            let label = if guard.paused { "Resume" } else { "Pause" };
+                            let _ = toggle_item_handle.set_text(label);
+                        }
+                    }
+                }
+                TrayAction::CheckForUpdates => {
+                    let handle = app.clone();
+                    tauri::async_runtime::spawn(async move {
+                        check_for_updates(handle).await;
+                    });
+                }
+                TrayAction::Quit => {
+                    app.exit(0);
+                }
+            }
+        });
+
+    if let Some(icon) = app.default_window_icon() {
+        builder = builder.icon(icon.clone());
+    }
+
+    builder.build(app)?;
+    Ok(())
+}
+
+/// Check GitHub Releases (`latest.json`) for updates, prompt the user, and install if accepted.
+async fn check_for_updates<R: Runtime>(app: AppHandle<R>) {
+    let updater = match app.updater() {
+        Ok(updater) => updater,
+        Err(err) => {
+            app.dialog()
+                .message(format!("ไม่สามารถเริ่มระบบอัปเดตได้:\n{err}"))
+                .title("File Wheel Update")
+                .kind(MessageDialogKind::Error)
+                .show(|_| {});
+            return;
+        }
+    };
+
+    match updater.check().await {
+        Ok(Some(update)) => {
+            let version = update.version.clone();
+            let current = update.current_version.clone();
+            let handle = app.clone();
+
+            app.dialog()
+                .message(format!(
+                    "พบเวอร์ชันใหม่: v{version} (ปัจจุบัน v{current})\nต้องการดาวน์โหลดและติดตั้งเลยหรือไม่?"
+                ))
+                .title("พบอัปเดตใหม่ — File Wheel")
+                .kind(MessageDialogKind::Info)
+                .buttons(MessageDialogButtons::OkCancel)
+                .show(move |accepted| {
+                    if !accepted {
+                        return;
+                    }
+
+                    let install_handle = handle.clone();
+                    tauri::async_runtime::spawn(async move {
+                        match update.download_and_install(|_, _| {}, || {}).await {
+                            Ok(()) => {
+                                install_handle.restart();
+                            }
+                            Err(err) => {
+                                install_handle
+                                    .dialog()
+                                    .message(format!("ดาวน์โหลดหรือติดตั้งอัปเดตไม่สำเร็จ:\n{err}"))
+                                    .title("File Wheel Update")
+                                    .kind(MessageDialogKind::Error)
+                                    .show(|_| {});
+                            }
+                        }
+                    });
+                });
+        }
+        Ok(None) => {
+            app.dialog()
+                .message(format!(
+                    "คุณกำลังใช้เวอร์ชันล่าสุดแล้ว (v{})",
+                    app.package_info().version
+                ))
+                .title("File Wheel Update")
+                .kind(MessageDialogKind::Info)
+                .show(|_| {});
+        }
+        Err(err) => {
+            app.dialog()
+                .message(format!("ตรวจสอบอัปเดตไม่สำเร็จ:\n{err}"))
+                .title("File Wheel Update")
+                .kind(MessageDialogKind::Error)
+                .show(|_| {});
+        }
+    }
 }

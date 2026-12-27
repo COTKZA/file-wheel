@@ -11,6 +11,9 @@ file-wheel/
 ├── .agents/
 │   └── rules/
 │       └── project-maintenance.md     # กฎบังคับอัปเดต CHANGELOG.md และ PROJECT_STRUCTURE.md
+├── .github/
+│   └── workflows/
+│       └── release.yml                # GitHub Actions: บิลด์ NSIS .exe, เซ็น .sig, สร้าง latest.json และปล่อย Release
 ├── .gitignore                         # ยกเว้นไฟล์บิลด์และไฟล์ชั่วคราว (/target/, *.log ฯลฯ)
 ├── Cargo.lock                         # ล็อกเวอร์ชัน dependencies ของ Cargo Workspace
 ├── Cargo.toml                         # Cargo Workspace Root (รวม members และ shared dependencies)
@@ -37,16 +40,20 @@ file-wheel/
     │       ├── hook.rs                # Win32 WH_MOUSE_LL (ตรวจจับคลิกขวาค้าง 250ms & ปล่อยเมาส์)
     │       └── shell.rs               # อ่านพาธไฟล์ที่เลือกใน File Explorer / Desktop (Shell COM / UIA)
     └── fw-app/                        # Tauri v2 Desktop App: Overlay Window, Tray & WebView UI
-        ├── Cargo.toml                 # Manifest ของแอป (เชื่อม fw-converter + fw-win32)
-        ├── capabilities/              # ไฟล์กำหนดสิทธิ์ (Capabilities) ของหน้าต่าง WebView (Tauri v2)
-        ├── icons/                     # ไอคอนแอปพลิเคชันและ Windows System Tray (.ico, .png)
+        ├── build.rs                   # Tauri build script (เรียก tauri_build::build())
+        ├── Cargo.toml                 # Manifest ของแอป (เชื่อม fw-converter, fw-win32, tauri v2, updater, process, dialog)
+        ├── tauri.conf.json            # ตั้งค่า Tauri v2, NSIS Installer (.exe) และ Auto-Updater (endpoint + pubkey)
+        ├── capabilities/
+        │   └── default.json           # ไฟล์กำหนดสิทธิ์ (Capabilities) ของหน้าต่าง wheel (core, dialog, process, updater)
+        ├── icons/                     # ไอคอนแอปพลิเคชันและ Windows System Tray (.ico, .png, .icns, AppX/iOS/Android)
         ├── src/
-        │   ├── main.rs                # Binary entry point (เรียก fw_app::run())
-        │   ├── lib.rs                 # App entrypoint และตัวเชื่อมระหว่าง hook, shell, converter, tray
+        │   ├── main.rs                # Binary entry point (ซ่อน console ใน Release แล้วเรียก fw_app::run())
+        │   ├── lib.rs                 # App entrypoint และลงทะเบียน plugins (dialog, process, updater) + tray
         │   ├── commands.rs            # คำสั่งประมวลผลและ IPC (หาเป้าหมายบนวงล้อ, สั่งแปลงไฟล์)
         │   ├── state.rs               # Shared runtime state (paused, active_files, cursor_pos)
-        │   └── tray.rs                # การจัดการเมนูใน Windows System Tray (Pause / Quit)
-        └── ui/                        # ฝั่งหน้ากากวงล้อ WebView (HTML / CSS / SVG / JS)
+        │   └── tray.rs                # การจัดการเมนูใน Windows System Tray (Pause / Resume / Check for Updates / Quit)
+        └── ui/                        # ฝั่งหน้ากากวงล้อ WebView (HTML / CSS / SVG จาก thesvg.org / JS)
+            ├── index.html             # หน้าเริ่มต้นของหน้าต่าง Overlay วงล้อ (frontendDist)
             ├── components/            # คอมโพเนนต์วงล้อ (Radial Wheel) และ Toast แจ้งเตือน
             ├── styles/                # สไตล์ชีตธีม Modern Dark Glass และแอนิเมชัน
             └── utils/                 # ฟังก์ชันคำนวณมุมวงล้อและสื่อสารกับ Rust ผ่าน Tauri IPC
@@ -65,8 +72,17 @@ file-wheel/
 | ไฟล์ / โฟลเดอร์ | หน้าที่ |
 | :--- | :--- |
 | `.agents/rules/project-maintenance.md` | กฎสำหรับ AI Agent ให้บันทึก `CHANGELOG.md` ทุกครั้งที่เปลี่ยนเวอร์ชัน และอัปเดต `PROJECT_STRUCTURE.md` ทุกครั้งที่โครงสร้างหรือไฟล์เปลี่ยนแปลง |
+| `.github/workflows/release.yml` | Workflow บน GitHub Actions ที่ทำงานเมื่อ push tag `v*` เพื่อบิลด์ NSIS `.exe`, เซ็นไฟล์ `.sig`, สร้าง `latest.json` และปล่อย GitHub Release อัตโนมัติ |
 | `.gitignore` | กำหนดไฟล์และโฟลเดอร์ที่ยกเว้นจาก Git เช่น `/target/` ของ Cargo |
 | `Cargo.toml` / `Cargo.lock` | ไฟล์ตั้งค่าและล็อก dependencies ของ Cargo Workspace |
 | `CHANGELOG.md` | บันทึกประวัติการเปลี่ยนแปลงในแต่ละเวอร์ชัน |
 | `PROJECT_STRUCTURE.md` | เอกสารโครงสร้างและแผนผังไฟล์ของโปรเจกต์ |
 | `README.md` | ภาพรวม สเปก และคำสั่งพัฒนาโปรเจกต์ |
+
+## แนวทางการใช้งานไอคอน (Icons)
+
+- **แหล่งไอคอนหลัก:** ใช้ไอคอน SVG จาก **[theSVG](https://thesvg.org/)** (`https://thesvg.org/`) สำหรับไอคอนในฝั่ง UI ของ `crates/fw-app/ui/` (เช่น ไอคอนบนวงล้อ Radial Wheel, ไอคอนสถานะใน Toast และไอคอนประกอบต่าง ๆ)
+- **การนำไปใช้งานใน Tauri Desktop App:**
+  - แนะนำให้นำไฟล์หรือโค้ด SVG จาก `https://thesvg.org/` มาจัดเก็บและใช้งานแบบ Local ภายใน `crates/fw-app/ui/` (หรือผ่านแพ็กเกจ `thesvg` หากมีการใช้ bundler) เพื่อให้แอปทำงานแบบออฟไลน์ได้สมบูรณ์โดยไม่ต้องโหลดผ่านเครือข่าย
+  - ไอคอนระดับแอปพลิเคชันและ Windows System Tray (`.ico`, `.png`) จัดเก็บไว้ใน `crates/fw-app/icons/`
+  - เลือก variant ของไอคอน (เช่น Monochrome / Outline / Dark mode / Glass) ให้กลมกลืนกับธีม **Modern Dark Glass** ของแอป
