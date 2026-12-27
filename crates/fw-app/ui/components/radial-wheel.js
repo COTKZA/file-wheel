@@ -10,8 +10,6 @@ const LABEL_RADIUS = 114;
 
 const rootEl = document.getElementById("wheel-root");
 const slicesLayer = document.getElementById("wheel-slices");
-const pointerLine = document.getElementById("wheel-pointer-line");
-const pointerDot = document.getElementById("wheel-pointer-dot");
 const hubEl = document.getElementById("wheel-hub");
 const hubTitleEl = document.getElementById("wheel-hub-title");
 const hubSubEl = document.getElementById("wheel-hub-sub");
@@ -61,7 +59,6 @@ function renderWheel(payload) {
   });
 
   updateHub(null);
-  updatePointer(0, 0, null);
   rootEl.classList.add("is-open");
 }
 
@@ -82,37 +79,6 @@ function updateHub(hoveredIndex) {
   hubSubEl.textContent = currentFileLabel || `แปลงเป็น ${target.ext}`;
 }
 
-function updatePointer(dx, dy, hoveredIndex) {
-  const dist = Math.hypot(dx, dy);
-  if (dist < 10) {
-    pointerLine.setAttribute("x2", String(CENTER));
-    pointerLine.setAttribute("y2", String(CENTER));
-    pointerDot.classList.remove("is-visible");
-    return;
-  }
-
-  const clamped = Math.min(dist, OUTER_RADIUS - 8);
-  const ratio = clamped / dist;
-  const px = CENTER + dx * ratio;
-  const py = CENTER + dy * ratio;
-
-  const accent =
-    hoveredIndex !== null && hoveredIndex !== undefined && currentTargets[hoveredIndex]
-      ? FORMAT_ACCENTS[currentTargets[hoveredIndex].id] ?? "#38bdf8"
-      : "rgba(255, 255, 255, 0.55)";
-
-  pointerLine.setAttribute("x1", String(CENTER));
-  pointerLine.setAttribute("y1", String(CENTER));
-  pointerLine.setAttribute("x2", px.toFixed(1));
-  pointerLine.setAttribute("y2", py.toFixed(1));
-  pointerLine.style.stroke = accent;
-
-  pointerDot.setAttribute("cx", px.toFixed(1));
-  pointerDot.setAttribute("cy", py.toFixed(1));
-  pointerDot.style.fill = accent;
-  pointerDot.classList.add("is-visible");
-}
-
 function handleMove(payload) {
   const hovered = payload.hoveredIndex ?? null;
   sliceElements.forEach((el, idx) => {
@@ -120,7 +86,6 @@ function handleMove(payload) {
   });
 
   updateHub(hovered);
-  updatePointer(payload.dx ?? 0, payload.dy ?? 0, hovered);
 }
 
 function handleClose() {

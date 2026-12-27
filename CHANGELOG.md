@@ -2,16 +2,22 @@
 
 Plain-English release notes for **File Wheel**.
 
-## Unreleased - Full v1 engine, Win32 hooks, Dark Glass UI, and Windows installer
+## Unreleased
+
+- _No unreleased changes yet._
+
+## 0.1.1 (2026-12-27) - Cleaner wheel UI, branded installer, and lowercase release filenames
+
+- **Cleaner radial wheel without drag line:** removed the pointer line and dot while dragging toward a format slice so only the hovered slice glow and center preview stay visible.
+- **Branded Windows installer:** added the File Wheel logo to the NSIS installer icon, uninstaller icon, Welcome/Finish sidebar (`164×314`), and top header bar (`150×57`).
+- **Standard lowercase release filenames:** configured the release workflow to publish installers as `file-wheel-<version>-x64-setup.exe` (for example `file-wheel-0.1.1-x64-setup.exe`) alongside matching `.sig` signatures and `latest.json` for automatic in-app updates.
+- **Documentation style guide:** added `.agents/rules/documentation-style.md` so `README.md`, `CHANGELOG.md`, and GitHub Release notes stay in plain, scannable English.
+
+## 0.1.0 (2026-12-27) - First release: offline radial image converter and Windows installer
 
 - **Offline image conversion (`fw-converter`):** converts images locally without external tools. Supports **PNG**, **JPG** (flattens transparency onto white), **WEBP**, **ICO** (automatically fits within 256×256), **BMP**, and single-page **PDF** (PDF 1.4 with embedded JPEG).
 - **Safe output naming:** saves converted files next to the original without overwriting or deleting it. Existing filenames automatically get `_1`, `_2`, and so on.
-- **Right-click hold gesture (`fw-win32`):** holds on the right mouse button for 250 ms (`WH_MOUSE_LL`) open the radial wheel when the cursor is over supported image files in File Explorer (including Windows 11 tabs) or on the Desktop. Short right-clicks and normal right-drag keep working natively, and pressing `Esc` cancels at any time.
+- **Right-click hold gesture (`fw-win32`):** holding the right mouse button for 250 ms (`WH_MOUSE_LL`) opens the radial wheel when the cursor is over supported image files in File Explorer (including Windows 11 tabs) or on the Desktop. Short right-clicks and normal right-drag keep working natively, and pressing `Esc` cancels at any time.
 - **Modern Dark Glass overlay and Toast (`fw-app`):** frameless, click-through radial wheel that hides the source file's own extension when all selected files share the same format, plus a bottom-right Toast notification showing conversion results. Uses local offline SVG icons aligned with [theSVG](https://thesvg.org/).
-- **Windows `.exe` installer and built-in updates:** packages as a lightweight NSIS installer (`File Wheel_0.1.0_x64-setup.exe`), adds **Check for Updates** to the System Tray menu (`tauri-plugin-updater` + `tauri-plugin-process` + `tauri-plugin-dialog`), and ships a GitHub Actions workflow (`.github/workflows/release.yml`) to build, sign, and publish releases automatically on `v*` tags.
-- **Multi-crate Cargo workspace:** split the project into `crates/fw-converter` (pure Rust library + integration tests), `crates/fw-win32` (Windows hooks and Shell COM), and `crates/fw-app` (Tauri v2 desktop app).
-
-## 0.1.0 (2026-12-27) - Initial repository setup
-
-- **Project scaffold:** created the repository layout, `.gitignore`, `README.md`, `CHANGELOG.md`, and `PROJECT_STRUCTURE.md`.
-- **Maintenance rules:** added `.agents/rules/project-maintenance.md` to keep documentation and changelogs up to date automatically.
+- **Windows `.exe` installer and built-in updates:** packages as a lightweight NSIS installer (`file-wheel-0.1.0-x64-setup.exe`), adds **Check for Updates** to the System Tray menu (`tauri-plugin-updater` + `tauri-plugin-process` + `tauri-plugin-dialog`), and ships a GitHub Actions workflow (`.github/workflows/release.yml`) to build, sign, and publish releases automatically on `v*` tags.
+- **Multi-crate Cargo workspace:** organized into `crates/fw-converter` (pure Rust library + integration tests), `crates/fw-win32` (Windows hooks and Shell COM), and `crates/fw-app` (Tauri v2 desktop app), along with `.agents/rules/` documentation and maintenance guidelines.

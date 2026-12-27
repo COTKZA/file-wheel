@@ -16,7 +16,7 @@ Convert images directly inside Windows File Explorer or on the Desktop. **Hold r
 
 ### Windows installer (`.exe`)
 
-1. Download the latest `File Wheel_<version>_x64-setup.exe` from the [GitHub Releases](https://github.com/COTKZA/file-wheel/releases) page.
+1. Download the latest `file-wheel-<version>-x64-setup.exe` from the [GitHub Releases](https://github.com/COTKZA/file-wheel/releases) page.
 2. Run the installer — it installs for the current user without requiring administrator privileges.
 3. Once running, File Wheel stays in the System Tray (bottom-right taskbar area).
 

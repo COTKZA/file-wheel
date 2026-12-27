@@ -129,24 +129,6 @@ body {
   line-height: 1;
 }
 
-.wheel-pointer-line {
-  stroke: rgba(255, 255, 255, 0.28);
-  stroke-width: 2;
-  stroke-linecap: round;
-  transition: stroke 120ms ease;
-}
-
-.wheel-pointer-dot {
-  fill: var(--accent-active);
-  filter: drop-shadow(0 0 6px var(--accent-active));
-  opacity: 0;
-  transition: opacity 100ms ease, fill 120ms ease;
-}
-
-.wheel-pointer-dot.is-visible {
-  opacity: 1;
-}
-
 /* Center Cancel / Status Hub */
 .wheel-hub {
   position: absolute;

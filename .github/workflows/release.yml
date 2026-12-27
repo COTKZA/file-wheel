@@ -27,6 +27,10 @@ jobs:
           projectPath: crates/fw-app
           tagName: ${{ github.ref_name }}
           releaseName: "File Wheel ${{ github.ref_name }}"
-          releaseBody: "ดูรายละเอียดการเปลี่ยนแปลงใน CHANGELOG.md"
+          releaseBody: "See [CHANGELOG.md](https://github.com/COTKZA/file-wheel/blob/main/CHANGELOG.md) for details."
           releaseDraft: false
           prerelease: false
+          updaterJsonPreferNsis: true
+          uploadUpdaterJson: true
+          generateReleaseNotes: true
+          releaseAssetNamePattern: "file-wheel-[version]-[arch][setup][ext]"

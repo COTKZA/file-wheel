@@ -10,6 +10,7 @@ Reference map of every directory and file in **File Wheel**, organized as a **Ru
 file-wheel/
 ├── .agents/
 │   └── rules/
+│       ├── documentation-style.md     # Plain-English writing style guide for README, CHANGELOG, and GitHub Releases
 │       └── project-maintenance.md     # Rules requiring CHANGELOG.md & PROJECT_STRUCTURE.md updates
 ├── .github/
 │   └── workflows/
@@ -45,7 +46,7 @@ file-wheel/
         ├── tauri.conf.json            # Tauri v2 windows (`wheel`, `toast`), NSIS `.exe` bundle, and updater config
         ├── capabilities/
         │   └── default.json           # WebView capabilities for `wheel` and `toast` (`core`, `dialog`, `process`, `updater`)
-        ├── icons/                     # Application and Windows System Tray icons (`.ico`, `.png`, `.icns`, AppX/mobile)
+        ├── icons/                     # App, System Tray, and NSIS installer branding icons (`.ico`, `.png`, `nsis-header.bmp`, `nsis-sidebar.bmp`, etc.)
         ├── src/
         │   ├── main.rs                # Binary entry point (hides console in Release builds and calls `fw_app::run()`)
         │   ├── lib.rs                 # App setup: plugins, tray, click-through overlays, hook listener & batch conversion
@@ -78,8 +79,9 @@ file-wheel/
 
 | File / Directory | Purpose |
 | :--- | :--- |
+| `.agents/rules/documentation-style.md` | Writing style rules for `README.md`, `CHANGELOG.md`, and GitHub Release notes |
 | `.agents/rules/project-maintenance.md` | Maintenance rules keeping `CHANGELOG.md` and `PROJECT_STRUCTURE.md` accurate on every update |
-| `.github/workflows/release.yml` | Automated Windows release pipeline triggered on `v*` tags (builds `.exe`, signs `.sig`, publishes `latest.json`) |
+| `.github/workflows/release.yml` | Automated Windows release pipeline triggered on `v*` tags (builds `.exe`, signs `.sig`, generates `latest.json`, and publishes to GitHub Releases) |
 | `.gitignore` | Excludes build artifacts and local junk such as Cargo's `/target/` |
 | `Cargo.toml` / `Cargo.lock` | Cargo Workspace configuration and locked dependency versions |
 | `CHANGELOG.md` | Plain-English release notes for each version |
