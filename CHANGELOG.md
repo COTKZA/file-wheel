@@ -6,6 +6,11 @@ Plain-English release notes for **File Wheel**.
 
 - _No unreleased changes yet._
 
+## 0.3.1 (2026-12-27) - Icons in the Windows System Tray right-click menu
+
+- **System Tray menu icons:** upgraded the Windows Notification Area right-click menu (`Pause` / `Resume`, `Check for Updates`, `Quit`) from plain text items to `IconMenuItem` entries with embedded 32×32 PNG icons designed to stay clear on both Windows Light and Dark themes.
+- **Dynamic Pause / Resume icon:** toggling **Pause** automatically swaps both the label and icon between the amber Pause badge and the emerald Resume badge.
+
 ## 0.3.0 (2026-12-27) - Two-ring expandable wheel: Convert & Merge main categories with side sub-menus
 
 - **Main categories first on open:** holding right-click now opens a clean inner wheel showing just the primary categories — **Convert** (left) and **Merge** (right) — keeping the overlay uncluttered until you pick a side.

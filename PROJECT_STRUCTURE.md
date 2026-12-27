@@ -47,7 +47,7 @@ file-wheel/
         ├── tauri.conf.json            # Tauri v2 windows (`wheel`, `toast`), NSIS `.exe` bundle, and updater config
         ├── capabilities/
         │   └── default.json           # WebView capabilities for `wheel` and `toast` (`core`, `dialog`, `process`, `updater`)
-        ├── icons/                     # App, System Tray, and NSIS installer branding icons (`.ico`, `.png`, `nsis-header.bmp`, `nsis-sidebar.bmp`, etc.)
+        ├── icons/                     # App, tray menu (`tray-pause/resume/update/quit.png`), and NSIS branding icons (`nsis-header/sidebar.bmp`, `.ico`, `.png`)
         ├── src/
         │   ├── main.rs                # Binary entry point (hides console in Release builds and calls `fw_app::run()`)
         │   ├── lib.rs                 # App setup: plugins, tray, click-through overlays, hook listener & batch conversion

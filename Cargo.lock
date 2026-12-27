@@ -934,7 +934,7 @@ dependencies = [
 
 [[package]]
 name = "fw-app"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "fw-converter",
  "fw-win32",
@@ -949,7 +949,7 @@ dependencies = [
 
 [[package]]
 name = "fw-converter"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "crc32fast",
  "flate2",
@@ -958,7 +958,7 @@ dependencies = [
 
 [[package]]
 name = "fw-win32"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "windows 0.58.0",
 ]
@@ -3289,6 +3289,7 @@ dependencies = [
  "gtk",
  "heck",
  "http",
+ "image",
  "jni 0.21.1",
  "libc",
  "log",
