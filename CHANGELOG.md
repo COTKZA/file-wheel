@@ -6,6 +6,13 @@ Plain-English release notes for **File Wheel**.
 
 - _No unreleased changes yet._
 
+## 0.2.0 (2026-12-27) - Convert & Merge categories: multi-page PDF and ZIP archiving
+
+- **Two clear categories on the radial wheel:** grouped wheel actions into **แปลงไฟล์ (Convert)** and **รวมไฟล์ (Merge)** with curved outer category arcs, distinct color accents, and a live category badge in the center hub.
+- **Merge images into one multi-page PDF (`รวม PDF`):** stitches multiple selected images sequentially into a single PDF 1.4 document (one page per image) saved beside the first file as `<name>_merged.pdf` without touching the originals.
+- **Combine files into a `.zip` archive (`รวม ZIP`):** packs selected images — or any two or more selected files in File Explorer or Desktop — into a single PKZIP 2.0 archive (`<name>_merged.zip`) with DEFLATE compression and full UTF-8 filename support (including Thai filenames).
+- **Lowercase installer filenames in CI:** switched `tauri-action@v0` to `assetNamePattern: "file-wheel-[version]-[arch][setup][ext]"` and `includeUpdaterJson: true` so releases publish `file-wheel-0.2.0-x64-setup.exe`, `.sig`, and matching `latest.json` automatically.
+
 ## 0.1.1 (2026-12-27) - Cleaner wheel UI, branded installer, and lowercase release filenames
 
 - **Cleaner radial wheel without drag line:** removed the pointer line and dot while dragging toward a format slice so only the hovered slice glow and center preview stay visible.

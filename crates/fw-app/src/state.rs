@@ -1,20 +1,21 @@
 use std::f64::consts::{FRAC_PI_2, TAU};
 use std::path::PathBuf;
 
-use fw_converter::ImageFormat;
+use crate::commands::WheelAction;
 
 /// Logical pixel radius of the center cancel zone on the radial wheel.
-pub const WHEEL_DEADZONE_LOGICAL_PX: f64 = 46.0;
+pub const WHEEL_DEADZONE_LOGICAL_PX: f64 = 50.0;
 
 /// Logical width/height of the transparent radial wheel overlay window.
-pub const WHEEL_WINDOW_LOGICAL_SIZE: f64 = 420.0;
+pub const WHEEL_WINDOW_LOGICAL_SIZE: f64 = 460.0;
 
 /// Shared runtime state for the File Wheel app.
 #[derive(Debug, Default)]
 pub struct AppState {
     pub paused: bool,
     pub active_files: Vec<PathBuf>,
-    pub active_targets: Vec<ImageFormat>,
+    pub active_images: Vec<PathBuf>,
+    pub active_actions: Vec<WheelAction>,
     pub origin_pos: Option<(i32, i32)>,
     pub hovered_index: Option<usize>,
 }
@@ -26,7 +27,8 @@ impl AppState {
 
     pub fn clear_session(&mut self) {
         self.active_files.clear();
-        self.active_targets.clear();
+        self.active_images.clear();
+        self.active_actions.clear();
         self.origin_pos = None;
         self.hovered_index = None;
     }
@@ -51,6 +53,10 @@ pub fn resolve_slice_index(
         return None;
     }
 
+    if slice_count == 1 {
+        return Some(0);
+    }
+
     let mut angle = dy.atan2(dx) + FRAC_PI_2;
     if angle < 0.0 {
         angle += TAU;
@@ -68,18 +74,18 @@ mod tests {
 
     #[test]
     fn deadzone_returns_none() {
-        assert_eq!(resolve_slice_index(0.0, 0.0, 5, 46.0), None);
-        assert_eq!(resolve_slice_index(20.0, 20.0, 5, 46.0), None);
+        assert_eq!(resolve_slice_index(0.0, 0.0, 7, 50.0), None);
+        assert_eq!(resolve_slice_index(25.0, 25.0, 7, 50.0), None);
     }
 
     #[test]
     fn top_direction_maps_to_slice_zero() {
-        assert_eq!(resolve_slice_index(0.0, -100.0, 5, 46.0), Some(0));
-        assert_eq!(resolve_slice_index(0.0, -100.0, 6, 46.0), Some(0));
+        assert_eq!(resolve_slice_index(0.0, -100.0, 7, 50.0), Some(0));
+        assert_eq!(resolve_slice_index(0.0, -100.0, 1, 50.0), Some(0));
     }
 
     #[test]
     fn bottom_direction_maps_to_opposite_slice_for_even_count() {
-        assert_eq!(resolve_slice_index(0.0, 100.0, 6, 46.0), Some(3));
+        assert_eq!(resolve_slice_index(0.0, 100.0, 8, 50.0), Some(4));
     }
 }

@@ -1,6 +1,6 @@
 use std::fs::File;
 use std::io::{BufWriter, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use image::codecs::jpeg::JpegEncoder;
 
@@ -10,8 +10,39 @@ use crate::ConvertError;
 /// Maximum PDF 1.4 page dimension in points (200 inches * 72 pt/in).
 const MAX_PDF_DIMENSION_PT: f64 = 14_400.0;
 
-/// Wrap an input image into a single-page PDF 1.4 document with embedded JPEG stream.
+struct EncodedPdfPage {
+    width_px: u32,
+    height_px: u32,
+    page_w: f64,
+    page_h: f64,
+    jpeg_bytes: Vec<u8>,
+}
+
+/// Wrap a single input image into a one-page PDF 1.4 document.
 pub fn convert_to_pdf(input: &Path, output: &Path) -> Result<(), ConvertError> {
+    merge_images_to_pdf(&[input.to_path_buf()], output)
+}
+
+/// Stitch one or more images sequentially into a single multi-page PDF 1.4 document.
+pub fn merge_images_to_pdf(inputs: &[PathBuf], output: &Path) -> Result<(), ConvertError> {
+    if inputs.is_empty() {
+        return Err(ConvertError::EmptyInput);
+    }
+
+    let mut pages = Vec::with_capacity(inputs.len());
+    for input in inputs {
+        pages.push(encode_page(input)?);
+    }
+
+    let pdf_bytes = build_multi_image_pdf(&pages);
+    let file = File::create(output)?;
+    let mut writer = BufWriter::new(file);
+    writer.write_all(&pdf_bytes)?;
+    writer.flush()?;
+    Ok(())
+}
+
+fn encode_page(input: &Path) -> Result<EncodedPdfPage, ConvertError> {
     let img = decode_image(input)?;
     let rgb = flatten_to_rgb8(&img);
     let (width_px, height_px) = rgb.dimensions();
@@ -28,7 +59,6 @@ pub fn convert_to_pdf(input: &Path, output: &Path) -> Result<(), ConvertError> {
             .map_err(|e| ConvertError::Encode(e.to_string()))?;
     }
 
-    // Map pixels to PDF points, scaling down only if exceeding PDF 1.4 page bounds.
     let mut page_w = width_px as f64;
     let mut page_h = height_px as f64;
     let max_side = page_w.max(page_h);
@@ -38,59 +68,73 @@ pub fn convert_to_pdf(input: &Path, output: &Path) -> Result<(), ConvertError> {
         page_h *= scale;
     }
 
-    let pdf_bytes = build_single_image_pdf(width_px, height_px, page_w, page_h, &jpeg_bytes);
-    let file = File::create(output)?;
-    let mut writer = BufWriter::new(file);
-    writer.write_all(&pdf_bytes)?;
-    writer.flush()?;
-    Ok(())
+    Ok(EncodedPdfPage {
+        width_px,
+        height_px,
+        page_w,
+        page_h,
+        jpeg_bytes,
+    })
 }
 
-fn build_single_image_pdf(
-    width_px: u32,
-    height_px: u32,
-    page_w: f64,
-    page_h: f64,
-    jpeg_bytes: &[u8],
-) -> Vec<u8> {
-    let mut pdf = Vec::with_capacity(jpeg_bytes.len() + 1024);
+fn build_multi_image_pdf(pages: &[EncodedPdfPage]) -> Vec<u8> {
+    let total_jpeg: usize = pages.iter().map(|p| p.jpeg_bytes.len()).sum();
+    let mut pdf = Vec::with_capacity(total_jpeg + pages.len() * 512 + 512);
     pdf.extend_from_slice(b"%PDF-1.4\n%\xE2\xE3\xCF\xD3\n");
 
-    let mut offsets: Vec<usize> = Vec::with_capacity(5);
+    let mut offsets: Vec<usize> = Vec::with_capacity(2 + pages.len() * 3);
 
     // 1: Catalog
     offsets.push(pdf.len());
     pdf.extend_from_slice(b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n");
 
-    // 2: Pages
+    // 2: Pages root listing all page object IDs (3, 6, 9, ...)
+    let kids: Vec<String> = (0..pages.len())
+        .map(|i| format!("{} 0 R", 3 + i * 3))
+        .collect();
     offsets.push(pdf.len());
-    pdf.extend_from_slice(b"2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n");
-
-    // 3: Page
-    offsets.push(pdf.len());
-    let page_obj = format!(
-        "3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {page_w:.2} {page_h:.2}] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>\nendobj\n"
+    let pages_obj = format!(
+        "2 0 obj\n<< /Type /Pages /Kids [{}] /Count {} >>\nendobj\n",
+        kids.join(" "),
+        pages.len()
     );
-    pdf.extend_from_slice(page_obj.as_bytes());
+    pdf.extend_from_slice(pages_obj.as_bytes());
 
-    // 4: Image XObject (DCTDecode JPEG)
-    offsets.push(pdf.len());
-    let img_header = format!(
-        "4 0 obj\n<< /Type /XObject /Subtype /Image /Width {width_px} /Height {height_px} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length {} >>\nstream\n",
-        jpeg_bytes.len()
-    );
-    pdf.extend_from_slice(img_header.as_bytes());
-    pdf.extend_from_slice(jpeg_bytes);
-    pdf.extend_from_slice(b"\nendstream\nendobj\n");
+    // Emit 3 objects per page: Page, Image XObject, Content stream
+    for (idx, page) in pages.iter().enumerate() {
+        let page_id = 3 + idx * 3;
+        let image_id = page_id + 1;
+        let content_id = page_id + 2;
 
-    // 5: Page content stream drawing the image across the full page
-    let content = format!("q\n{page_w:.2} 0 0 {page_h:.2} 0 0 cm\n/Im0 Do\nQ\n");
-    offsets.push(pdf.len());
-    let content_obj = format!(
-        "5 0 obj\n<< /Length {} >>\nstream\n{content}endstream\nendobj\n",
-        content.len()
-    );
-    pdf.extend_from_slice(content_obj.as_bytes());
+        offsets.push(pdf.len());
+        let page_obj = format!(
+            "{page_id} 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {:.2} {:.2}] /Resources << /XObject << /Im0 {image_id} 0 R >> >> /Contents {content_id} 0 R >>\nendobj\n",
+            page.page_w, page.page_h
+        );
+        pdf.extend_from_slice(page_obj.as_bytes());
+
+        offsets.push(pdf.len());
+        let img_header = format!(
+            "{image_id} 0 obj\n<< /Type /XObject /Subtype /Image /Width {} /Height {} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length {} >>\nstream\n",
+            page.width_px,
+            page.height_px,
+            page.jpeg_bytes.len()
+        );
+        pdf.extend_from_slice(img_header.as_bytes());
+        pdf.extend_from_slice(&page.jpeg_bytes);
+        pdf.extend_from_slice(b"\nendstream\nendobj\n");
+
+        let content = format!(
+            "q\n{:.2} 0 0 {:.2} 0 0 cm\n/Im0 Do\nQ\n",
+            page.page_w, page.page_h
+        );
+        offsets.push(pdf.len());
+        let content_obj = format!(
+            "{content_id} 0 obj\n<< /Length {} >>\nstream\n{content}endstream\nendobj\n",
+            content.len()
+        );
+        pdf.extend_from_slice(content_obj.as_bytes());
+    }
 
     // Cross-reference table
     let xref_offset = pdf.len();

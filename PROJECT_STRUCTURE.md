@@ -22,17 +22,18 @@ file-wheel/
 ├── PROJECT_STRUCTURE.md               # This project structure reference
 ├── README.md                          # Overview, installation, usage, and build instructions
 └── crates/                            # All workspace crates
-    ├── fw-converter/                  # Pure Rust library: offline image & PDF conversion (no Windows/Tauri dependency)
-    │   ├── Cargo.toml                 # Crate manifest (pure-Rust `image` v0.25)
+    ├── fw-converter/                  # Pure Rust library: offline image conversion & file merging (no Windows/Tauri dependency)
+    │   ├── Cargo.toml                 # Crate manifest (pure-Rust `image` v0.25, `flate2`, `crc32fast`)
     │   ├── src/
-    │   │   ├── lib.rs                 # Public API (`convert_file`, `convert_batch`)
+    │   │   ├── lib.rs                 # Public API (`convert_file`, `convert_batch`, `merge_to_pdf`, `merge_to_zip`)
+    │   │   ├── archive.rs             # Pure-Rust PKZIP 2.0 archiver with DEFLATE compression & UTF-8 filenames
     │   │   ├── error.rs               # `ConvertError` enum
     │   │   ├── format.rs              # `ImageFormat`, source detection, and source-extension hiding
-    │   │   ├── naming.rs              # Non-colliding output filenames (`_1`, `_2`, ...)
-    │   │   ├── pdf.rs                 # Single-page PDF 1.4 image writer
+    │   │   ├── naming.rs              # Non-colliding output filenames (`_1`, `_2`, `_merged`)
+    │   │   ├── pdf.rs                 # Single-page & multi-page PDF 1.4 image writer
     │   │   └── raster.rs              # Raster conversion (`PNG`, `JPG`, `WEBP`, `ICO`, `BMP`) & alpha flattening
     │   └── tests/
-    │       └── converter_tests.rs     # Integration tests covering all formats, ICO resizing, and collision naming
+    │       └── converter_tests.rs     # Integration tests covering all formats, multi-page PDF, ZIP merge, and collision naming
     ├── fw-win32/                      # Windows API library: mouse/keyboard hooks & Explorer/Desktop Shell COM
     │   ├── Cargo.toml                 # Crate manifest (`windows` v0.58)
     │   └── src/
@@ -71,7 +72,7 @@ file-wheel/
 
 | Crate | Kind | Core Responsibility | OS / UI Bound |
 | :--- | :--- | :--- | :--- |
-| `crates/fw-converter` | Library (`lib`) | Offline image conversion (`PNG`, `JPG`, `WEBP`, `PDF`, `ICO`, `BMP`), format detection, safe collision naming (`_1`, `_2`) | No (Pure Rust, reusable in CLI) |
+| `crates/fw-converter` | Library (`lib`) | Offline image conversion (`PNG`, `JPG`, `WEBP`, `PDF`, `ICO`, `BMP`), multi-page PDF merging, `.zip` archiving, and safe collision naming (`_1`, `_2`) | No (Pure Rust, reusable in CLI) |
 | `crates/fw-win32` | Library (`lib`) | System-wide right-click hold detection (`WH_MOUSE_LL`, `WH_KEYBOARD_LL`) and Explorer / Desktop file selection via COM | Yes (Windows Win32 / COM) |
 | `crates/fw-app` | Binary + Library (`bin` + `lib`) | Tauri v2 desktop app combining Modern Dark Glass wheel overlay, Toast, System Tray, auto-updater, and NSIS `.exe` installer | Yes (Tauri v2 + WebView) |
 

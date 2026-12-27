@@ -3,6 +3,7 @@ use std::path::PathBuf;
 
 #[derive(Debug)]
 pub enum ConvertError {
+    EmptyInput,
     FileNotFound(PathBuf),
     InvalidFileName(PathBuf),
     UnsupportedFormat(String),
@@ -15,11 +16,12 @@ pub enum ConvertError {
 impl fmt::Display for ConvertError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::EmptyInput => write!(f, "no input files provided"),
             Self::FileNotFound(p) => write!(f, "source file not found: {}", p.display()),
             Self::InvalidFileName(p) => write!(f, "invalid file name: {}", p.display()),
             Self::UnsupportedFormat(ext) => write!(f, "unsupported image format: {ext}"),
             Self::Decode(msg) => write!(f, "failed to decode image: {msg}"),
-            Self::Encode(msg) => write!(f, "failed to encode image: {msg}"),
+            Self::Encode(msg) => write!(f, "failed to encode output: {msg}"),
             Self::NotImplemented(msg) => write!(f, "not yet implemented: {msg}"),
             Self::Io(err) => write!(f, "I/O error: {err}"),
         }

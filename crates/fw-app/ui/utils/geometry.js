@@ -13,6 +13,12 @@ export function polarToCartesian(cx, cy, radius, angleRad) {
  * Slice 0 is centered at 12 o'clock (-PI/2) and proceeds clockwise — matching Rust `resolve_slice_index`.
  */
 export function getSliceAngles(index, count, padRad = 0.045) {
+  if (count <= 1) {
+    const start = -HALF_PI - Math.PI + 0.06;
+    const end = -HALF_PI + Math.PI - 0.06;
+    return { start, end, mid: -HALF_PI };
+  }
+
   const step = TAU / count;
   const mid = -HALF_PI + index * step;
   const half = step / 2 - padRad / 2;
@@ -40,4 +46,33 @@ export function describeAnnularSector(cx, cy, innerR, outerR, startAngle, endAng
     `A ${innerR} ${innerR} 0 ${largeArc} 0 ${innerStart.x.toFixed(2)} ${innerStart.y.toFixed(2)}`,
     "Z",
   ].join(" ");
+}
+
+/**
+ * Build an open SVG arc path from `startAngle` to `endAngle`.
+ */
+export function describeArc(cx, cy, radius, startAngle, endAngle) {
+  const start = polarToCartesian(cx, cy, radius, startAngle);
+  const end = polarToCartesian(cx, cy, radius, endAngle);
+  const largeArc = endAngle - startAngle > Math.PI ? 1 : 0;
+  return `M ${start.x.toFixed(2)} ${start.y.toFixed(2)} A ${radius} ${radius} 0 ${largeArc} 1 ${end.x.toFixed(2)} ${end.y.toFixed(2)}`;
+}
+
+/**
+ * Build an SVG arc path oriented so `<textPath>` always reads upright (flips bottom-half arcs).
+ */
+export function describeUprightTextArc(cx, cy, radius, startAngle, endAngle) {
+  const mid = (startAngle + endAngle) / 2;
+  const isBottomHalf = Math.sin(mid) > 0.15;
+  const largeArc = endAngle - startAngle > Math.PI ? 1 : 0;
+
+  if (isBottomHalf) {
+    const start = polarToCartesian(cx, cy, radius + 7, endAngle);
+    const end = polarToCartesian(cx, cy, radius + 7, startAngle);
+    return `M ${start.x.toFixed(2)} ${start.y.toFixed(2)} A ${radius + 7} ${radius + 7} 0 ${largeArc} 0 ${end.x.toFixed(2)} ${end.y.toFixed(2)}`;
+  }
+
+  const start = polarToCartesian(cx, cy, radius, startAngle);
+  const end = polarToCartesian(cx, cy, radius, endAngle);
+  return `M ${start.x.toFixed(2)} ${start.y.toFixed(2)} A ${radius} ${radius} 0 ${largeArc} 1 ${end.x.toFixed(2)} ${end.y.toFixed(2)}`;
 }

@@ -1,7 +1,11 @@
 use std::fs;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 
-use fw_converter::{convert_batch, convert_file, unique_output_path, ImageFormat};
+use flate2::read::DeflateDecoder;
+use fw_converter::{
+    convert_batch, convert_file, merge_to_pdf, merge_to_zip, unique_output_path, ImageFormat,
+};
 use image::{ImageFormat as ImgFormat, Rgba, RgbaImage};
 
 fn create_sample_png(path: &Path, width: u32, height: u32) {
@@ -16,6 +20,56 @@ fn create_sample_png(path: &Path, width: u32, height: u32) {
         ]);
     }
     img.save_with_format(path, ImgFormat::Png).unwrap();
+}
+
+/// Minimal ZIP reader used in tests to verify local headers, CRC-32, and entry contents.
+fn read_zip_entries(bytes: &[u8]) -> Vec<(String, Vec<u8>)> {
+    let mut entries = Vec::new();
+    let mut pos = 0;
+
+    while pos + 4 <= bytes.len() && &bytes[pos..pos + 4] == b"PK\x03\x04" {
+        let method = u16::from_le_bytes([bytes[pos + 8], bytes[pos + 9]]);
+        let expected_crc = u32::from_le_bytes(bytes[pos + 14..pos + 18].try_into().unwrap());
+        let comp_size = u32::from_le_bytes(bytes[pos + 18..pos + 22].try_into().unwrap()) as usize;
+        let name_len = u16::from_le_bytes([bytes[pos + 26], bytes[pos + 27]]) as usize;
+        let extra_len = u16::from_le_bytes([bytes[pos + 28], bytes[pos + 29]]) as usize;
+
+        let name_start = pos + 30;
+        let name = std::str::from_utf8(&bytes[name_start..name_start + name_len])
+            .unwrap()
+            .to_string();
+
+        let data_start = name_start + name_len + extra_len;
+        let comp_data = &bytes[data_start..data_start + comp_size];
+
+        let content = match method {
+            0 => comp_data.to_vec(),
+            8 => {
+                let mut dec = DeflateDecoder::new(comp_data);
+                let mut out = Vec::new();
+                dec.read_to_end(&mut out).unwrap();
+                out
+            }
+            other => panic!("unexpected compression method {other}"),
+        };
+
+        let mut hasher = crc32fast::Hasher::new();
+        hasher.update(&content);
+        assert_eq!(hasher.finalize(), expected_crc, "CRC mismatch for {name}");
+
+        entries.push((name, content));
+        pos = data_start + comp_size;
+    }
+
+    assert!(
+        bytes[pos..].starts_with(b"PK\x01\x02"),
+        "expected central directory header"
+    );
+    assert!(
+        bytes.windows(4).any(|w| w == b"PK\x05\x06"),
+        "expected end-of-central-directory record"
+    );
+    entries
 }
 
 #[test]
@@ -116,6 +170,66 @@ fn converts_png_to_all_supported_formats_and_preserves_original() {
     let second_jpg = results[0].as_ref().unwrap();
     assert_eq!(second_jpg, &dir.join("banner_1.jpg"));
     assert!(second_jpg.exists());
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn merges_multiple_images_into_multipage_pdf_with_safe_naming() {
+    let dir = std::env::temp_dir().join("fw_converter_merge_pdf_test");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+
+    let p1 = dir.join("page1.png");
+    let p2 = dir.join("page2.png");
+    let p3 = dir.join("page3.png");
+    create_sample_png(&p1, 120, 80);
+    create_sample_png(&p2, 200, 150);
+    create_sample_png(&p3, 90, 90);
+
+    let inputs = vec![p1, p2, p3];
+    let first_pdf = merge_to_pdf(&inputs).expect("merge_to_pdf should succeed");
+    assert_eq!(first_pdf, dir.join("page1_merged.pdf"));
+
+    let bytes = fs::read(&first_pdf).unwrap();
+    assert!(bytes.starts_with(b"%PDF-1.4"));
+    assert!(bytes.ends_with(b"%%EOF\n"));
+    let text = String::from_utf8_lossy(&bytes);
+    assert!(text.contains("/Count 3"), "expected 3 pages in PDF");
+    assert!(text.contains("/Kids [3 0 R 6 0 R 9 0 R]"));
+
+    let second_pdf = merge_to_pdf(&inputs).expect("second merge should avoid collision");
+    assert_eq!(second_pdf, dir.join("page1_merged_1.pdf"));
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn merges_multiple_files_into_valid_zip_archive_with_utf8_names() {
+    let dir = std::env::temp_dir().join("fw_converter_merge_zip_test");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+
+    let img = dir.join("pic.png");
+    let txt = dir.join("บันทึก.txt");
+    create_sample_png(&img, 64, 64);
+    let text_payload = "hello file wheel — ทดสอบรวมไฟล์ ZIP! ".repeat(20);
+    fs::write(&txt, text_payload.as_bytes()).unwrap();
+
+    let inputs = vec![img.clone(), txt.clone()];
+    let zip_path = merge_to_zip(&inputs).expect("merge_to_zip should succeed");
+    assert_eq!(zip_path, dir.join("pic_merged.zip"));
+    assert!(zip_path.exists());
+
+    let entries = read_zip_entries(&fs::read(&zip_path).unwrap());
+    assert_eq!(entries.len(), 2);
+    assert_eq!(entries[0].0, "pic.png");
+    assert_eq!(entries[0].1, fs::read(&img).unwrap());
+    assert_eq!(entries[1].0, "บันทึก.txt");
+    assert_eq!(entries[1].1, text_payload.as_bytes());
+
+    let second_zip = merge_to_zip(&inputs).expect("second zip should avoid collision");
+    assert_eq!(second_zip, dir.join("pic_merged_1.zip"));
 
     let _ = fs::remove_dir_all(&dir);
 }

@@ -1,15 +1,16 @@
 # File Wheel
 
-Convert images directly inside Windows File Explorer or on the Desktop. **Hold right-click (~250 ms)** on one or more image files, drag toward the format you want on the radial wheel, and release.
+Convert images and merge files directly inside Windows File Explorer or on the Desktop. **Hold right-click (~250 ms)** on selected files, drag toward the action you want on the radial wheel, and release.
 
 **[Download](https://github.com/COTKZA/file-wheel/releases)** · **[Report a problem](https://github.com/COTKZA/file-wheel/issues)** · **[Changelog](CHANGELOG.md)** · **[Project Structure](PROJECT_STRUCTURE.md)**
 
 ## What it does
 
-- **Right-click hold radial wheel:** hold the right mouse button for ~250 ms over image files in File Explorer (including Windows 11 tabs) or on the Desktop, flick to a format, and release to convert immediately. Release in the center or press `Esc` to cancel. Normal right-clicks and right-drags are untouched.
-- **Six output formats, 100% offline:** converts to **PNG**, **JPG**, **WEBP**, **PDF**, **ICO** (auto-scaled to ≤256×256), and **BMP**. Automatically hides the source extension when all selected files share the same format, and supports converting multiple selected files at once.
+- **Right-click hold radial wheel with categories:** hold the right mouse button for ~250 ms over files in File Explorer (including Windows 11 tabs) or on the Desktop to open a two-category wheel — **แปลงไฟล์ (Convert)** and **รวมไฟล์ (Merge)**. Release in the center or press `Esc` to cancel. Normal right-clicks and right-drags stay untouched.
+- **Convert images offline (6 formats):** converts images to **PNG**, **JPG**, **WEBP**, **PDF**, **ICO** (auto-scaled to ≤256×256), and **BMP**. Automatically hides the source extension when all selected images share the same format, and supports converting multiple images at once.
+- **Merge into multi-page PDF or `.zip`:** stitch multiple images sequentially into a single multi-page **PDF** (`<name>_merged.pdf`), or pack selected images — or any two or more files of any type — into a single **`.zip`** archive (`<name>_merged.zip`) with UTF-8 filename support.
 - **Non-destructive saving:** writes output files into the same folder as the originals, never deletes source files, and appends `_1`, `_2`, etc. when a file with the target name already exists.
-- **Modern Dark Glass UI:** translucent, click-through radial wheel overlay with smooth highlight feedback and a bottom-right Toast notification when conversions finish.
+- **Modern Dark Glass UI:** translucent, click-through radial wheel overlay with curved category arcs and a bottom-right Toast notification when tasks finish.
 - **Quiet background tray app:** lives in the Windows System Tray with **Pause / Resume**, **Check for Updates**, and **Quit**.
 
 ## Install

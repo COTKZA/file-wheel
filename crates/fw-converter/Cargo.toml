@@ -3,7 +3,9 @@ name = "fw-converter"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "Core offline image conversion engine for File Wheel"
+description = "Core offline image conversion and file merging engine for File Wheel"
 
 [dependencies]
+crc32fast = "1"
+flate2 = "1"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "ico", "bmp", "gif", "tiff"] }

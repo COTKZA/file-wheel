@@ -9,8 +9,9 @@ use fw_win32::{get_selected_explorer_files, start_mouse_hook, HookConfig, MouseW
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, Runtime};
 
 use crate::commands::{
-    available_targets_for_files, convert_selected_files, filter_convertible_images,
-    format_selection_label, ToastPayload, WheelMovePayload, WheelOpenPayload, WheelTargetDto,
+    available_actions_for_selection, convert_selected_files, filter_convertible_images,
+    format_selection_label, merge_selected_files_zip, merge_selected_images_pdf, ToastPayload,
+    WheelAction, WheelMovePayload, WheelOpenPayload, WheelTargetDto,
 };
 use crate::state::{
     resolve_slice_index, AppState, WHEEL_DEADZONE_LOGICAL_PX, WHEEL_WINDOW_LOGICAL_SIZE,
@@ -91,23 +92,21 @@ fn spawn_mouse_hook_listener<R: Runtime>(app: AppHandle<R>) {
             return false;
         };
 
-        if !ctx.is_explorer_or_desktop {
+        if !ctx.is_explorer_or_desktop || ctx.selected_files.is_empty() {
             return false;
         }
 
-        let images = filter_convertible_images(ctx.selected_files);
-        if images.is_empty() {
-            return false;
-        }
-
-        let targets = available_targets_for_files(&images);
-        if targets.is_empty() {
+        let all_files = ctx.selected_files;
+        let images = filter_convertible_images(&all_files);
+        let actions = available_actions_for_selection(&all_files, &images);
+        if actions.is_empty() {
             return false;
         }
 
         if let Ok(mut guard) = state.lock() {
-            guard.active_files = images;
-            guard.active_targets = targets;
+            guard.active_files = all_files;
+            guard.active_images = images;
+            guard.active_actions = actions;
             guard.origin_pos = Some((x, y));
             guard.hovered_index = None;
         }
@@ -134,7 +133,7 @@ fn handle_wheel_event<R: Runtime>(app: &AppHandle<R>, event: MouseWheelEvent) {
                 };
                 WheelOpenPayload {
                     targets: guard
-                        .active_targets
+                        .active_actions
                         .iter()
                         .copied()
                         .map(WheelTargetDto::from)
@@ -177,7 +176,7 @@ fn handle_wheel_event<R: Runtime>(app: &AppHandle<R>, event: MouseWheelEvent) {
                 let hovered = resolve_slice_index(
                     dx,
                     dy,
-                    guard.active_targets.len(),
+                    guard.active_actions.len(),
                     WHEEL_DEADZONE_LOGICAL_PX,
                 );
                 guard.hovered_index = hovered;
@@ -218,74 +217,123 @@ fn handle_wheel_event<R: Runtime>(app: &AppHandle<R>, event: MouseWheelEvent) {
                     return;
                 };
 
-                let files = std::mem::take(&mut guard.active_files);
-                let targets = std::mem::take(&mut guard.active_targets);
+                let all_files = std::mem::take(&mut guard.active_files);
+                let images = std::mem::take(&mut guard.active_images);
+                let actions = std::mem::take(&mut guard.active_actions);
                 let origin = guard.origin_pos.take();
                 guard.hovered_index = None;
 
                 let chosen_idx = origin.and_then(|(ox, oy)| {
                     let dx = (x - ox) as f64 / scale;
                     let dy = (y - oy) as f64 / scale;
-                    resolve_slice_index(dx, dy, targets.len(), WHEEL_DEADZONE_LOGICAL_PX)
+                    resolve_slice_index(dx, dy, actions.len(), WHEEL_DEADZONE_LOGICAL_PX)
                 });
 
-                chosen_idx.and_then(|idx| targets.get(idx).copied().map(|fmt| (files, fmt)))
+                chosen_idx
+                    .and_then(|idx| actions.get(idx).copied().map(|act| (all_files, images, act)))
             };
 
-            let Some((files, target)) = selection else {
+            let Some((all_files, images, action)) = selection else {
                 return;
             };
 
             let toast_handle = app.clone();
             thread::spawn(move || {
-                let results = convert_selected_files(&files, target);
-                let mut ok_paths = Vec::new();
-                let mut errors = Vec::new();
-
-                for res in results {
-                    match res {
-                        Ok(path) => ok_paths.push(path),
-                        Err(err) => errors.push(err.to_string()),
-                    }
-                }
-
-                let payload = if errors.is_empty() {
-                    let detail = if ok_paths.len() == 1 {
-                        ok_paths[0]
-                            .file_name()
-                            .and_then(|n| n.to_str())
-                            .unwrap_or("บันทึกเรียบร้อย")
-                            .to_string()
-                    } else {
-                        format!("บันทึกสำเร็จ {} ไฟล์ในโฟลเดอร์เดิม", ok_paths.len())
-                    };
-                    ToastPayload {
-                        kind: "success".to_string(),
-                        title: format!("แปลงเป็น {} สำเร็จ", target.label()),
-                        detail,
-                    }
-                } else if !ok_paths.is_empty() {
-                    ToastPayload {
-                        kind: "info".to_string(),
-                        title: format!(
-                            "แปลงเป็น {} สำเร็จ {}/{} ไฟล์",
-                            target.label(),
-                            ok_paths.len(),
-                            ok_paths.len() + errors.len()
-                        ),
-                        detail: errors[0].clone(),
-                    }
-                } else {
-                    ToastPayload {
-                        kind: "error".to_string(),
-                        title: format!("แปลงเป็น {} ไม่สำเร็จ", target.label()),
-                        detail: errors[0].clone(),
-                    }
-                };
-
+                let payload = execute_wheel_action(&all_files, &images, action);
                 show_toast(&toast_handle, payload);
             });
         }
+    }
+}
+
+fn execute_wheel_action(
+    all_files: &[std::path::PathBuf],
+    images: &[std::path::PathBuf],
+    action: WheelAction,
+) -> ToastPayload {
+    match action {
+        WheelAction::Convert(target) => {
+            let results = convert_selected_files(images, target);
+            let mut ok_paths = Vec::new();
+            let mut errors = Vec::new();
+
+            for res in results {
+                match res {
+                    Ok(path) => ok_paths.push(path),
+                    Err(err) => errors.push(err.to_string()),
+                }
+            }
+
+            if errors.is_empty() {
+                let detail = if ok_paths.len() == 1 {
+                    ok_paths[0]
+                        .file_name()
+                        .and_then(|n| n.to_str())
+                        .unwrap_or("บันทึกเรียบร้อย")
+                        .to_string()
+                } else {
+                    format!("บันทึกสำเร็จ {} ไฟล์ในโฟลเดอร์เดิม", ok_paths.len())
+                };
+                ToastPayload {
+                    kind: "success".to_string(),
+                    title: format!("แปลงเป็น {} สำเร็จ", target.label()),
+                    detail,
+                }
+            } else if !ok_paths.is_empty() {
+                ToastPayload {
+                    kind: "info".to_string(),
+                    title: format!(
+                        "แปลงเป็น {} สำเร็จ {}/{} ไฟล์",
+                        target.label(),
+                        ok_paths.len(),
+                        ok_paths.len() + errors.len()
+                    ),
+                    detail: errors[0].clone(),
+                }
+            } else {
+                ToastPayload {
+                    kind: "error".to_string(),
+                    title: format!("แปลงเป็น {} ไม่สำเร็จ", target.label()),
+                    detail: errors[0].clone(),
+                }
+            }
+        }
+        WheelAction::MergePdf => match merge_selected_images_pdf(images) {
+            Ok(out_path) => {
+                let name = out_path
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or("merged.pdf");
+                ToastPayload {
+                    kind: "success".to_string(),
+                    title: format!("รวมเป็น PDF สำเร็จ ({} หน้า)", images.len()),
+                    detail: name.to_string(),
+                }
+            }
+            Err(err) => ToastPayload {
+                kind: "error".to_string(),
+                title: "รวมเป็น PDF ไม่สำเร็จ".to_string(),
+                detail: err.to_string(),
+            },
+        },
+        WheelAction::MergeZip => match merge_selected_files_zip(all_files) {
+            Ok(out_path) => {
+                let name = out_path
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or("merged.zip");
+                ToastPayload {
+                    kind: "success".to_string(),
+                    title: format!("รวมเป็น ZIP สำเร็จ ({} ไฟล์)", all_files.len()),
+                    detail: name.to_string(),
+                }
+            }
+            Err(err) => ToastPayload {
+                kind: "error".to_string(),
+                title: "รวมเป็น ZIP ไม่สำเร็จ".to_string(),
+                detail: err.to_string(),
+            },
+        },
     }
 }
 
