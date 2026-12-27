@@ -31,6 +31,6 @@ jobs:
           releaseDraft: false
           prerelease: false
           updaterJsonPreferNsis: true
-          uploadUpdaterJson: true
+          includeUpdaterJson: true
           generateReleaseNotes: true
-          releaseAssetNamePattern: "file-wheel-[version]-[arch][setup][ext]"
+          assetNamePattern: "file-wheel-[version]-[arch][setup][ext]"
