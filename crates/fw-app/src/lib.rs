@@ -3,28 +3,297 @@ pub mod state;
 pub mod tray;
 
 use std::sync::Mutex;
+use std::thread;
 
-use fw_win32::HookConfig;
+use fw_win32::{get_selected_explorer_files, start_mouse_hook, HookConfig, MouseWheelEvent};
+use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, Runtime};
+
+use crate::commands::{
+    available_targets_for_files, convert_selected_files, filter_convertible_images,
+    format_selection_label, ToastPayload, WheelMovePayload, WheelOpenPayload, WheelTargetDto,
+};
+use crate::state::{
+    resolve_slice_index, AppState, WHEEL_DEADZONE_LOGICAL_PX, WHEEL_WINDOW_LOGICAL_SIZE,
+};
+
+const TOAST_WINDOW_LOGICAL_WIDTH: f64 = 360.0;
+const TOAST_WINDOW_LOGICAL_HEIGHT: f64 = 110.0;
 
 /// Entry point for the File Wheel desktop application.
 pub fn run() {
-    let config = HookConfig::default();
-    let app_state = state::AppState::new();
-
-    println!(
-        "File Wheel initializing (hold threshold: {}ms)",
-        config.hold_threshold_ms
-    );
+    let app_state = AppState::new();
 
     tauri::Builder::default()
         .manage(Mutex::new(app_state))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
+        .invoke_handler(tauri::generate_handler![commands::hide_toast])
         .setup(|app| {
-            tray::setup_tray(app.handle())?;
+            let handle = app.handle().clone();
+            tray::setup_tray(&handle)?;
+
+            configure_overlay_windows(&handle);
+            spawn_mouse_hook_listener(handle);
+
             Ok(())
         })
         .run(tauri::generate_context!())
         .expect("error while running File Wheel");
+}
+
+fn configure_overlay_windows<R: Runtime>(app: &AppHandle<R>) {
+    if let Some(wheel) = app.get_webview_window("wheel") {
+        let _ = wheel.set_ignore_cursor_events(true);
+        let _ = wheel.hide();
+    }
+
+    if let Some(toast) = app.get_webview_window("toast") {
+        let _ = toast.set_ignore_cursor_events(true);
+        position_toast_window(&toast);
+        let _ = toast.hide();
+    }
+}
+
+fn position_toast_window<R: Runtime>(toast: &tauri::WebviewWindow<R>) {
+    let Ok(Some(monitor)) = toast.primary_monitor() else {
+        return;
+    };
+
+    let scale = monitor.scale_factor();
+    let monitor_pos = monitor.position();
+    let monitor_size = monitor.size();
+
+    let toast_w = (TOAST_WINDOW_LOGICAL_WIDTH * scale).round() as i32;
+    let toast_h = (TOAST_WINDOW_LOGICAL_HEIGHT * scale).round() as i32;
+    let margin_right = (20.0 * scale).round() as i32;
+    let margin_bottom = (64.0 * scale).round() as i32;
+
+    let x = monitor_pos.x + monitor_size.width as i32 - toast_w - margin_right;
+    let y = monitor_pos.y + monitor_size.height as i32 - toast_h - margin_bottom;
+
+    let _ = toast.set_position(PhysicalPosition::new(x, y));
+}
+
+fn spawn_mouse_hook_listener<R: Runtime>(app: AppHandle<R>) {
+    let check_handle = app.clone();
+    let event_handle = app.clone();
+
+    let should_open = move |x: i32, y: i32| -> bool {
+        let state = check_handle.state::<Mutex<AppState>>();
+        if let Ok(guard) = state.lock() {
+            if guard.paused {
+                return false;
+            }
+        }
+
+        let Ok(ctx) = get_selected_explorer_files(x, y) else {
+            return false;
+        };
+
+        if !ctx.is_explorer_or_desktop {
+            return false;
+        }
+
+        let images = filter_convertible_images(ctx.selected_files);
+        if images.is_empty() {
+            return false;
+        }
+
+        let targets = available_targets_for_files(&images);
+        if targets.is_empty() {
+            return false;
+        }
+
+        if let Ok(mut guard) = state.lock() {
+            guard.active_files = images;
+            guard.active_targets = targets;
+            guard.origin_pos = Some((x, y));
+            guard.hovered_index = None;
+        }
+
+        true
+    };
+
+    let on_event = move |event: MouseWheelEvent| {
+        handle_wheel_event(&event_handle, event);
+    };
+
+    if let Err(err) = start_mouse_hook(HookConfig::default(), should_open, on_event) {
+        eprintln!("File Wheel hook failed to start: {err}");
+    }
+}
+
+fn handle_wheel_event<R: Runtime>(app: &AppHandle<R>, event: MouseWheelEvent) {
+    match event {
+        MouseWheelEvent::Opened { x, y } => {
+            let payload = {
+                let state = app.state::<Mutex<AppState>>();
+                let Ok(guard) = state.lock() else {
+                    return;
+                };
+                WheelOpenPayload {
+                    targets: guard
+                        .active_targets
+                        .iter()
+                        .copied()
+                        .map(WheelTargetDto::from)
+                        .collect(),
+                    file_count: guard.active_files.len(),
+                    file_label: format_selection_label(&guard.active_files),
+                    deadzone_px: WHEEL_DEADZONE_LOGICAL_PX,
+                }
+            };
+
+            if let Some(wheel) = app.get_webview_window("wheel") {
+                let scale = wheel.scale_factor().unwrap_or(1.0);
+                let phys_size = (WHEEL_WINDOW_LOGICAL_SIZE * scale).round() as i32;
+                let win_x = x - phys_size / 2;
+                let win_y = y - phys_size / 2;
+
+                let _ = wheel.set_position(PhysicalPosition::new(win_x, win_y));
+                let _ = wheel.set_ignore_cursor_events(true);
+                let _ = wheel.emit("wheel:open", payload);
+                let _ = wheel.show();
+            }
+        }
+        MouseWheelEvent::Moved { x, y } => {
+            let Some(wheel) = app.get_webview_window("wheel") else {
+                return;
+            };
+            let scale = wheel.scale_factor().unwrap_or(1.0);
+
+            let move_payload = {
+                let state = app.state::<Mutex<AppState>>();
+                let Ok(mut guard) = state.lock() else {
+                    return;
+                };
+                let Some((ox, oy)) = guard.origin_pos else {
+                    return;
+                };
+
+                let dx = (x - ox) as f64 / scale;
+                let dy = (y - oy) as f64 / scale;
+                let hovered = resolve_slice_index(
+                    dx,
+                    dy,
+                    guard.active_targets.len(),
+                    WHEEL_DEADZONE_LOGICAL_PX,
+                );
+                guard.hovered_index = hovered;
+
+                WheelMovePayload {
+                    dx,
+                    dy,
+                    hovered_index: hovered,
+                    in_deadzone: hovered.is_none(),
+                }
+            };
+
+            let _ = wheel.emit("wheel:move", move_payload);
+        }
+        MouseWheelEvent::Cancelled => {
+            if let Ok(mut guard) = app.state::<Mutex<AppState>>().lock() {
+                guard.clear_session();
+            }
+            if let Some(wheel) = app.get_webview_window("wheel") {
+                let _ = wheel.emit("wheel:close", ());
+                let _ = wheel.hide();
+            }
+        }
+        MouseWheelEvent::Released { x, y } => {
+            let scale = app
+                .get_webview_window("wheel")
+                .and_then(|w| w.scale_factor().ok())
+                .unwrap_or(1.0);
+
+            if let Some(wheel) = app.get_webview_window("wheel") {
+                let _ = wheel.emit("wheel:close", ());
+                let _ = wheel.hide();
+            }
+
+            let selection = {
+                let state = app.state::<Mutex<AppState>>();
+                let Ok(mut guard) = state.lock() else {
+                    return;
+                };
+
+                let files = std::mem::take(&mut guard.active_files);
+                let targets = std::mem::take(&mut guard.active_targets);
+                let origin = guard.origin_pos.take();
+                guard.hovered_index = None;
+
+                let chosen_idx = origin.and_then(|(ox, oy)| {
+                    let dx = (x - ox) as f64 / scale;
+                    let dy = (y - oy) as f64 / scale;
+                    resolve_slice_index(dx, dy, targets.len(), WHEEL_DEADZONE_LOGICAL_PX)
+                });
+
+                chosen_idx.and_then(|idx| targets.get(idx).copied().map(|fmt| (files, fmt)))
+            };
+
+            let Some((files, target)) = selection else {
+                return;
+            };
+
+            let toast_handle = app.clone();
+            thread::spawn(move || {
+                let results = convert_selected_files(&files, target);
+                let mut ok_paths = Vec::new();
+                let mut errors = Vec::new();
+
+                for res in results {
+                    match res {
+                        Ok(path) => ok_paths.push(path),
+                        Err(err) => errors.push(err.to_string()),
+                    }
+                }
+
+                let payload = if errors.is_empty() {
+                    let detail = if ok_paths.len() == 1 {
+                        ok_paths[0]
+                            .file_name()
+                            .and_then(|n| n.to_str())
+                            .unwrap_or("บันทึกเรียบร้อย")
+                            .to_string()
+                    } else {
+                        format!("บันทึกสำเร็จ {} ไฟล์ในโฟลเดอร์เดิม", ok_paths.len())
+                    };
+                    ToastPayload {
+                        kind: "success".to_string(),
+                        title: format!("แปลงเป็น {} สำเร็จ", target.label()),
+                        detail,
+                    }
+                } else if !ok_paths.is_empty() {
+                    ToastPayload {
+                        kind: "info".to_string(),
+                        title: format!(
+                            "แปลงเป็น {} สำเร็จ {}/{} ไฟล์",
+                            target.label(),
+                            ok_paths.len(),
+                            ok_paths.len() + errors.len()
+                        ),
+                        detail: errors[0].clone(),
+                    }
+                } else {
+                    ToastPayload {
+                        kind: "error".to_string(),
+                        title: format!("แปลงเป็น {} ไม่สำเร็จ", target.label()),
+                        detail: errors[0].clone(),
+                    }
+                };
+
+                show_toast(&toast_handle, payload);
+            });
+        }
+    }
+}
+
+fn show_toast<R: Runtime>(app: &AppHandle<R>, payload: ToastPayload) {
+    if let Some(toast) = app.get_webview_window("toast") {
+        position_toast_window(&toast);
+        let _ = toast.set_ignore_cursor_events(true);
+        let _ = toast.show();
+        let _ = toast.emit("toast:show", payload);
+    }
 }

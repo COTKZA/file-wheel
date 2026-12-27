@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2/capability",
   "identifier": "default",
-  "description": "Default capabilities for File Wheel overlay window",
-  "windows": ["wheel"],
+  "description": "Default capabilities for File Wheel overlay and toast windows",
+  "windows": ["wheel", "toast"],
   "permissions": [
     "core:default",
     "dialog:default",

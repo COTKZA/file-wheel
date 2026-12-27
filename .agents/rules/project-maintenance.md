@@ -1,18 +1,21 @@
 ---
 trigger: always_on
-description: กฎการดูแลเอกสารโปรเจกต์ — อัปเดต CHANGELOG.md ทุกครั้งที่มีการอัปเดตเวอร์ชัน และอัปเดต PROJECT_STRUCTURE.md ทุกครั้งที่มีการสร้าง แก้ไข ย้าย หรือลบไฟล์/โครงสร้างโปรเจกต์
+description: Project maintenance rules — keep CHANGELOG.md updated on every version change and keep PROJECT_STRUCTURE.md in sync whenever files or directories change.
 ---
 
 # Project Maintenance Rules
 
-กฎเหล่านี้มีผลบังคับใช้เสมอสำหรับทุกการทำงานภายในโปรเจกต์ `file-wheel`:
+These rules always apply to every change in the `file-wheel` repository:
 
-## 1. การอัปเดต `CHANGELOG.md` เมื่อมีการเปลี่ยนเวอร์ชัน
-- **ทุกครั้งที่มีการอัปเดตเวอร์ชัน (Version Update / Release)** เช่น การเพิ่มเลขเวอร์ชันใน `package.json`, `Cargo.toml`, `tauri.conf.json` หรือการปล่อยเวอร์ชันใหม่ ให้บันทึกการเปลี่ยนแปลงลงในไฟล์ `CHANGELOG.md` เสมอ
-- ใช้รูปแบบมาตรฐาน [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) และเลขเวอร์ชันแบบ [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`)
-- ระบุหมายเลขเวอร์ชัน วันที่ (`YYYY-MM-DD`) และจัดหมวดหมู่การเปลี่ยนแปลงให้ชัดเจน ได้แก่ `Added`, `Changed`, `Deprecated`, `Removed`, `Fixed`, `Security`
+## 1. Update `CHANGELOG.md` on every version change
+- Whenever the project version changes (in `Cargo.toml`, `crates/fw-app/tauri.conf.json`, or a new release tag), record the release in `CHANGELOG.md`.
+- Use [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`).
+- Write entries in plain, easy-to-read English:
+  - Give each release a short descriptive heading with its date (`## 0.2.0 (YYYY-MM-DD) - Short summary of the release`).
+  - Use scannable bullet points with a **bold lead-in** explaining what changed and why it matters to the user.
+  - Keep work-in-progress changes under `## Unreleased` until tagged.
 
-## 2. การอัปเดต `PROJECT_STRUCTURE.md` เมื่อโครงสร้างหรือไฟล์เปลี่ยนแปลง
-- **ทุกครั้งที่มีการสร้างไฟล์ใหม่ แก้ไขโครงสร้าง ย้าย เปลี่ยนชื่อ หรือลบไฟล์/โฟลเดอร์** ภายในโปรเจกต์ ให้เข้าไปอัปเดตไฟล์ `PROJECT_STRUCTURE.md` ทันทีในรอบการทำงานเดียวกัน
-- ปรับปรุงทั้งแผนผังต้นไม้โฟลเดอร์ (Directory Tree) และคำอธิบายหน้าที่ของไฟล์หรือโฟลเดอร์ที่เพิ่ม/เปลี่ยนแปลง ให้ตรงกับสถานะจริงบนดิสก์เสมอ
-- ห้ามปล่อยให้ `PROJECT_STRUCTURE.md` ล้าสมัยหรือมีรายการที่ไม่ตรงกับไฟล์จริงในโปรเจกต์
+## 2. Update `PROJECT_STRUCTURE.md` whenever files or structure change
+- Whenever you create, move, rename, or delete a file or directory in this repository, update `PROJECT_STRUCTURE.md` in the same change.
+- Keep both the directory tree and the file descriptions aligned with what actually exists on disk.
+- Never leave stale or missing paths in `PROJECT_STRUCTURE.md`.

@@ -6,6 +6,8 @@ pub enum ConvertError {
     FileNotFound(PathBuf),
     InvalidFileName(PathBuf),
     UnsupportedFormat(String),
+    Decode(String),
+    Encode(String),
     NotImplemented(&'static str),
     Io(std::io::Error),
 }
@@ -16,6 +18,8 @@ impl fmt::Display for ConvertError {
             Self::FileNotFound(p) => write!(f, "source file not found: {}", p.display()),
             Self::InvalidFileName(p) => write!(f, "invalid file name: {}", p.display()),
             Self::UnsupportedFormat(ext) => write!(f, "unsupported image format: {ext}"),
+            Self::Decode(msg) => write!(f, "failed to decode image: {msg}"),
+            Self::Encode(msg) => write!(f, "failed to encode image: {msg}"),
             Self::NotImplemented(msg) => write!(f, "not yet implemented: {msg}"),
             Self::Io(err) => write!(f, "I/O error: {err}"),
         }

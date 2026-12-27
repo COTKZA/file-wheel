@@ -66,6 +66,17 @@ impl ImageFormat {
             .and_then(Self::from_extension)
     }
 
+    /// Check whether `path` is a supported raster source image that File Wheel can convert.
+    pub fn is_convertible_source(path: &Path) -> bool {
+        let Some(ext) = path.extension().and_then(|e| e.to_str()) else {
+            return false;
+        };
+        matches!(
+            ext.to_ascii_lowercase().as_str(),
+            "png" | "jpg" | "jpeg" | "webp" | "ico" | "bmp" | "gif" | "tif" | "tiff"
+        )
+    }
+
     /// Return all target formats, hiding `source` format when provided.
     pub fn targets_excluding(source: Option<Self>) -> Vec<Self> {
         Self::ALL

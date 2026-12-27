@@ -7,10 +7,12 @@
     "frontendDist": "ui"
   },
   "app": {
+    "withGlobalTauri": true,
     "windows": [
       {
         "label": "wheel",
         "title": "File Wheel",
+        "url": "index.html",
         "width": 420,
         "height": 420,
         "visible": false,
@@ -18,7 +20,24 @@
         "transparent": true,
         "alwaysOnTop": true,
         "skipTaskbar": true,
-        "resizable": false
+        "resizable": false,
+        "focus": false,
+        "shadow": false
+      },
+      {
+        "label": "toast",
+        "title": "File Wheel Toast",
+        "url": "toast.html",
+        "width": 360,
+        "height": 110,
+        "visible": false,
+        "decorations": false,
+        "transparent": true,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "resizable": false,
+        "focus": false,
+        "shadow": false
       }
     ],
     "security": {
