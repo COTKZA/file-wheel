@@ -6,7 +6,7 @@ Convert images and merge files directly inside Windows File Explorer or on the D
 
 ## What it does
 
-- **Right-click hold radial wheel with categories:** hold the right mouse button for ~250 ms over files in File Explorer (including Windows 11 tabs) or on the Desktop to open a two-category wheel — **แปลงไฟล์ (Convert)** and **รวมไฟล์ (Merge)**. Release in the center or press `Esc` to cancel. Normal right-clicks and right-drags stay untouched.
+- **Right-click hold radial wheel with categories:** hold the right mouse button for ~250 ms over files in File Explorer (including Windows 11 tabs) or on the Desktop to open a two-category wheel — **Convert** and **Merge**. Release in the center or press `Esc` to cancel. Normal right-clicks and right-drags stay untouched.
 - **Convert images offline (6 formats):** converts images to **PNG**, **JPG**, **WEBP**, **PDF**, **ICO** (auto-scaled to ≤256×256), and **BMP**. Automatically hides the source extension when all selected images share the same format, and supports converting multiple images at once.
 - **Merge into multi-page PDF or `.zip`:** stitch multiple images sequentially into a single multi-page **PDF** (`<name>_merged.pdf`), or pack selected images — or any two or more files of any type — into a single **`.zip`** archive (`<name>_merged.zip`) with UTF-8 filename support.
 - **Non-destructive saving:** writes output files into the same folder as the originals, never deletes source files, and appends `_1`, `_2`, etc. when a file with the target name already exists.

@@ -21,8 +21,8 @@ impl WheelCategory {
 
     pub const fn label(self) -> &'static str {
         match self {
-            Self::Convert => "แปลงไฟล์",
-            Self::Merge => "รวมไฟล์",
+            Self::Convert => "Convert",
+            Self::Merge => "Merge",
         }
     }
 }
@@ -54,8 +54,8 @@ impl WheelAction {
     pub const fn label(self) -> &'static str {
         match self {
             Self::Convert(fmt) => fmt.label(),
-            Self::MergePdf => "รวม PDF",
-            Self::MergeZip => "รวม ZIP",
+            Self::MergePdf => "Merge PDF",
+            Self::MergeZip => "Merge ZIP",
         }
     }
 
@@ -147,8 +147,8 @@ pub fn available_targets_for_files(files: &[PathBuf]) -> Vec<ImageFormat> {
 
 /// Build the full categorized list of wheel actions for the current Explorer/Desktop selection.
 ///
-/// - When one or more images are selected: shows both **แปลงไฟล์** (Convert formats) and **รวมไฟล์** (`รวม PDF`, `รวม ZIP`).
-/// - When 2+ non-image files are selected: shows **รวมไฟล์** (`รวม ZIP`).
+/// - When one or more images are selected: shows both **Convert** formats and **Merge** (`Merge PDF`, `Merge ZIP`).
+/// - When 2+ non-image files are selected: shows **Merge** (`Merge ZIP`).
 /// - Otherwise returns empty so normal Windows right-clicks are untouched.
 pub fn available_actions_for_selection(
     all_files: &[PathBuf],
@@ -196,7 +196,7 @@ pub fn format_selection_label(files: &[PathBuf]) -> String {
             .and_then(|n| n.to_str())
             .unwrap_or("file")
             .to_string(),
-        many => format!("{} ไฟล์", many.len()),
+        many => format!("{} files", many.len()),
     }
 }
 

@@ -269,31 +269,31 @@ fn execute_wheel_action(
                     ok_paths[0]
                         .file_name()
                         .and_then(|n| n.to_str())
-                        .unwrap_or("บันทึกเรียบร้อย")
+                        .unwrap_or("Saved successfully")
                         .to_string()
                 } else {
-                    format!("บันทึกสำเร็จ {} ไฟล์ในโฟลเดอร์เดิม", ok_paths.len())
+                    format!("Saved {} files in the same folder", ok_paths.len())
                 };
                 ToastPayload {
                     kind: "success".to_string(),
-                    title: format!("แปลงเป็น {} สำเร็จ", target.label()),
+                    title: format!("Converted to {}", target.label()),
                     detail,
                 }
             } else if !ok_paths.is_empty() {
                 ToastPayload {
                     kind: "info".to_string(),
                     title: format!(
-                        "แปลงเป็น {} สำเร็จ {}/{} ไฟล์",
-                        target.label(),
+                        "Converted {}/{} files to {}",
                         ok_paths.len(),
-                        ok_paths.len() + errors.len()
+                        ok_paths.len() + errors.len(),
+                        target.label()
                     ),
                     detail: errors[0].clone(),
                 }
             } else {
                 ToastPayload {
                     kind: "error".to_string(),
-                    title: format!("แปลงเป็น {} ไม่สำเร็จ", target.label()),
+                    title: format!("Failed to convert to {}", target.label()),
                     detail: errors[0].clone(),
                 }
             }
@@ -304,15 +304,16 @@ fn execute_wheel_action(
                     .file_name()
                     .and_then(|n| n.to_str())
                     .unwrap_or("merged.pdf");
+                let page_word = if images.len() == 1 { "page" } else { "pages" };
                 ToastPayload {
                     kind: "success".to_string(),
-                    title: format!("รวมเป็น PDF สำเร็จ ({} หน้า)", images.len()),
+                    title: format!("Merged into PDF ({} {page_word})", images.len()),
                     detail: name.to_string(),
                 }
             }
             Err(err) => ToastPayload {
                 kind: "error".to_string(),
-                title: "รวมเป็น PDF ไม่สำเร็จ".to_string(),
+                title: "Failed to merge into PDF".to_string(),
                 detail: err.to_string(),
             },
         },
@@ -322,15 +323,16 @@ fn execute_wheel_action(
                     .file_name()
                     .and_then(|n| n.to_str())
                     .unwrap_or("merged.zip");
+                let file_word = if all_files.len() == 1 { "file" } else { "files" };
                 ToastPayload {
                     kind: "success".to_string(),
-                    title: format!("รวมเป็น ZIP สำเร็จ ({} ไฟล์)", all_files.len()),
+                    title: format!("Created ZIP ({} {file_word})", all_files.len()),
                     detail: name.to_string(),
                 }
             }
             Err(err) => ToastPayload {
                 kind: "error".to_string(),
-                title: "รวมเป็น ZIP ไม่สำเร็จ".to_string(),
+                title: "Failed to create ZIP".to_string(),
                 detail: err.to_string(),
             },
         },

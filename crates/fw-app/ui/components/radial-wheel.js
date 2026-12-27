@@ -34,7 +34,7 @@ function buildCategoryGroups(targets) {
   const groups = [];
   targets.forEach((target, index) => {
     const id = target.category || "convert";
-    const label = target.categoryLabel || (id === "merge" ? "รวมไฟล์" : "แปลงไฟล์");
+    const label = target.categoryLabel || (id === "merge" ? "Merge" : "Convert");
     const last = groups[groups.length - 1];
     if (last && last.id === id) {
       last.endIndex = index;
@@ -157,15 +157,15 @@ function updateHub(hoveredIndex) {
     hubEl.style.removeProperty("--hub-accent");
     hubCatEl.textContent = "FILE WHEEL";
     hubCatEl.classList.remove("is-merge", "is-convert");
-    hubTitleEl.textContent = "ยกเลิก";
-    hubSubEl.textContent = currentFileLabel || "ปล่อยตรงกลาง";
+    hubTitleEl.textContent = "Cancel";
+    hubSubEl.textContent = currentFileLabel || "Release to cancel";
     return;
   }
 
   const target = currentTargets[hoveredIndex];
   const accent = FORMAT_ACCENTS[target.id] ?? "#38bdf8";
   const category = target.category || "convert";
-  const catLabel = target.categoryLabel || (category === "merge" ? "รวมไฟล์" : "แปลงไฟล์");
+  const catLabel = target.categoryLabel || (category === "merge" ? "Merge" : "Convert");
 
   hubEl.classList.add("has-target");
   hubEl.style.setProperty("--hub-accent", accent);

@@ -6,6 +6,12 @@ Plain-English release notes for **File Wheel**.
 
 - _No unreleased changes yet._
 
+## 0.2.1 (2026-12-27) - Full English UI across the wheel, toasts, and updater dialogs
+
+- **English radial wheel labels:** updated category names (`Convert`, `Merge`), merge actions (`Merge PDF`, `Merge ZIP`), file counts (`3 files`), and center hub prompts (`Cancel`, `Release to cancel`) to English.
+- **English Toast notifications:** translated conversion, PDF merge, and ZIP archive status messages to clear, concise English with proper singular/plural counts.
+- **English System Tray update dialogs:** translated all **Check for Updates** confirmation, up-to-date, and error dialogs to English.
+
 ## 0.2.0 (2026-12-27) - Convert & Merge categories: multi-page PDF and ZIP archiving
 
 - **Two clear categories on the radial wheel:** grouped wheel actions into **แปลงไฟล์ (Convert)** and **รวมไฟล์ (Merge)** with curved outer category arcs, distinct color accents, and a live category badge in the center hub.

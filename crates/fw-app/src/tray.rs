@@ -92,7 +92,7 @@ async fn check_for_updates<R: Runtime>(app: AppHandle<R>) {
         Ok(updater) => updater,
         Err(err) => {
             app.dialog()
-                .message(format!("ไม่สามารถเริ่มระบบอัปเดตได้:\n{err}"))
+                .message(format!("Could not start the updater:\n{err}"))
                 .title("File Wheel Update")
                 .kind(MessageDialogKind::Error)
                 .show(|_| {});
@@ -108,9 +108,9 @@ async fn check_for_updates<R: Runtime>(app: AppHandle<R>) {
 
             app.dialog()
                 .message(format!(
-                    "พบเวอร์ชันใหม่: v{version} (ปัจจุบัน v{current})\nต้องการดาวน์โหลดและติดตั้งเลยหรือไม่?"
+                    "Version v{version} is available (you are on v{current}).\nDownload and install it now?"
                 ))
-                .title("พบอัปเดตใหม่ — File Wheel")
+                .title("Update Available — File Wheel")
                 .kind(MessageDialogKind::Info)
                 .buttons(MessageDialogButtons::OkCancel)
                 .show(move |accepted| {
@@ -127,7 +127,9 @@ async fn check_for_updates<R: Runtime>(app: AppHandle<R>) {
                             Err(err) => {
                                 install_handle
                                     .dialog()
-                                    .message(format!("ดาวน์โหลดหรือติดตั้งอัปเดตไม่สำเร็จ:\n{err}"))
+                                    .message(format!(
+                                        "Failed to download or install the update:\n{err}"
+                                    ))
                                     .title("File Wheel Update")
                                     .kind(MessageDialogKind::Error)
                                     .show(|_| {});
@@ -139,7 +141,7 @@ async fn check_for_updates<R: Runtime>(app: AppHandle<R>) {
         Ok(None) => {
             app.dialog()
                 .message(format!(
-                    "คุณกำลังใช้เวอร์ชันล่าสุดแล้ว (v{})",
+                    "You are already on the latest version (v{}).",
                     app.package_info().version
                 ))
                 .title("File Wheel Update")
@@ -148,7 +150,7 @@ async fn check_for_updates<R: Runtime>(app: AppHandle<R>) {
         }
         Err(err) => {
             app.dialog()
-                .message(format!("ตรวจสอบอัปเดตไม่สำเร็จ:\n{err}"))
+                .message(format!("Could not check for updates:\n{err}"))
                 .title("File Wheel Update")
                 .kind(MessageDialogKind::Error)
                 .show(|_| {});
