@@ -4,7 +4,7 @@ use fw_converter::{convert_batch, merge_to_pdf, merge_to_zip, ConvertError, Imag
 use serde::Serialize;
 use tauri::{AppHandle, Manager, Runtime};
 
-/// Top-level action categories displayed on the radial wheel.
+/// Top-level action categories displayed on the inner ring of the radial wheel.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WheelCategory {
     Convert,
@@ -27,7 +27,7 @@ impl WheelCategory {
     }
 }
 
-/// Concrete actions available on the radial wheel across both categories.
+/// Concrete actions expanded on the outer side ring for each category.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WheelAction {
     Convert(ImageFormat),
@@ -93,11 +93,21 @@ impl From<WheelAction> for WheelTargetDto {
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct WheelCategoryGroupDto {
+    pub id: String,
+    pub label: String,
+    pub side: String,
+    pub items: Vec<WheelTargetDto>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct WheelOpenPayload {
-    pub targets: Vec<WheelTargetDto>,
+    pub categories: Vec<WheelCategoryGroupDto>,
     pub file_count: usize,
     pub file_label: String,
     pub deadzone_px: f64,
+    pub outer_ring_start_px: f64,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -105,7 +115,8 @@ pub struct WheelOpenPayload {
 pub struct WheelMovePayload {
     pub dx: f64,
     pub dy: f64,
-    pub hovered_index: Option<usize>,
+    pub active_category: Option<String>,
+    pub hovered_sub_index: Option<usize>,
     pub in_deadzone: bool,
 }
 
@@ -145,28 +156,29 @@ pub fn available_targets_for_files(files: &[PathBuf]) -> Vec<ImageFormat> {
     ImageFormat::targets_excluding(uniform_source)
 }
 
-/// Build the full categorized list of wheel actions for the current Explorer/Desktop selection.
+/// Build the two-tier `(convert_actions, merge_actions)` lists for the current selection.
 ///
-/// - When one or more images are selected: shows both **Convert** formats and **Merge** (`Merge PDF`, `Merge ZIP`).
-/// - When 2+ non-image files are selected: shows **Merge** (`Merge ZIP`).
-/// - Otherwise returns empty so normal Windows right-clicks are untouched.
-pub fn available_actions_for_selection(
+/// - When one or more images are selected: both **Convert** (left) and **Merge** (right: `Merge PDF`, `Merge ZIP`).
+/// - When 2+ non-image files are selected: **Merge** only (`Merge ZIP`).
+/// - Otherwise both are empty so normal Windows right-clicks are untouched.
+pub fn available_category_actions(
     all_files: &[PathBuf],
     image_files: &[PathBuf],
-) -> Vec<WheelAction> {
-    let mut actions = Vec::new();
+) -> (Vec<WheelAction>, Vec<WheelAction>) {
+    let mut convert_actions = Vec::new();
+    let mut merge_actions = Vec::new();
 
     if !image_files.is_empty() {
         for fmt in available_targets_for_files(image_files) {
-            actions.push(WheelAction::Convert(fmt));
+            convert_actions.push(WheelAction::Convert(fmt));
         }
-        actions.push(WheelAction::MergePdf);
-        actions.push(WheelAction::MergeZip);
+        merge_actions.push(WheelAction::MergePdf);
+        merge_actions.push(WheelAction::MergeZip);
     } else if all_files.len() >= 2 {
-        actions.push(WheelAction::MergeZip);
+        merge_actions.push(WheelAction::MergeZip);
     }
 
-    actions
+    (convert_actions, merge_actions)
 }
 
 /// Trigger batch conversion for selected image files.

@@ -1,5 +1,9 @@
-const TAU = Math.PI * 2;
+const PI = Math.PI;
 const HALF_PI = Math.PI / 2;
+
+export const CONVERT_FAN_SPAN_RAD = (168 * PI) / 180;
+export const MERGE_FAN_SPAN_2_RAD = (96 * PI) / 180;
+export const MERGE_FAN_SPAN_1_RAD = (60 * PI) / 180;
 
 export function polarToCartesian(cx, cy, radius, angleRad) {
   return {
@@ -9,35 +13,14 @@ export function polarToCartesian(cx, cy, radius, angleRad) {
 }
 
 /**
- * Compute start/end/mid angles (in radians) for slice `index` out of `count`.
- * Slice 0 is centered at 12 o'clock (-PI/2) and proceeds clockwise — matching Rust `resolve_slice_index`.
- */
-export function getSliceAngles(index, count, padRad = 0.045) {
-  if (count <= 1) {
-    const start = -HALF_PI - Math.PI + 0.06;
-    const end = -HALF_PI + Math.PI - 0.06;
-    return { start, end, mid: -HALF_PI };
-  }
-
-  const step = TAU / count;
-  const mid = -HALF_PI + index * step;
-  const half = step / 2 - padRad / 2;
-  return {
-    start: mid - half,
-    end: mid + half,
-    mid,
-  };
-}
-
-/**
- * Build an SVG path string for a rounded-gap annular sector (radial wheel slice).
+ * Build an SVG path string for an annular sector (radial ring slice).
  */
 export function describeAnnularSector(cx, cy, innerR, outerR, startAngle, endAngle) {
   const outerStart = polarToCartesian(cx, cy, outerR, startAngle);
   const outerEnd = polarToCartesian(cx, cy, outerR, endAngle);
   const innerEnd = polarToCartesian(cx, cy, innerR, endAngle);
   const innerStart = polarToCartesian(cx, cy, innerR, startAngle);
-  const largeArc = endAngle - startAngle > Math.PI ? 1 : 0;
+  const largeArc = endAngle - startAngle > PI ? 1 : 0;
 
   return [
     `M ${outerStart.x.toFixed(2)} ${outerStart.y.toFixed(2)}`,
@@ -49,30 +32,64 @@ export function describeAnnularSector(cx, cy, innerR, outerR, startAngle, endAng
 }
 
 /**
- * Build an open SVG arc path from `startAngle` to `endAngle`.
+ * Angles for a main category slice on the inner ring ("left" = Convert, "right" = Merge).
  */
-export function describeArc(cx, cy, radius, startAngle, endAngle) {
-  const start = polarToCartesian(cx, cy, radius, startAngle);
-  const end = polarToCartesian(cx, cy, radius, endAngle);
-  const largeArc = endAngle - startAngle > Math.PI ? 1 : 0;
-  return `M ${start.x.toFixed(2)} ${start.y.toFixed(2)} A ${radius} ${radius} 0 ${largeArc} 1 ${end.x.toFixed(2)} ${end.y.toFixed(2)}`;
+export function getInnerCategoryAngles(side, singleCategory = false, padRad = 0.08) {
+  if (singleCategory) {
+    // Full inner ring with a small visual seam at top when only one category is available
+    return {
+      start: -HALF_PI + 0.06,
+      end: PI + HALF_PI - 0.06,
+      mid: side === "left" ? PI : 0,
+    };
+  }
+
+  if (side === "left") {
+    return {
+      start: HALF_PI + padRad / 2,
+      end: PI + HALF_PI - padRad / 2,
+      mid: PI,
+    };
+  }
+
+  return {
+    start: -HALF_PI + padRad / 2,
+    end: HALF_PI - padRad / 2,
+    mid: 0,
+  };
 }
 
 /**
- * Build an SVG arc path oriented so `<textPath>` always reads upright (flips bottom-half arcs).
+ * Angles for sub-item `index` out of `count` fanned beside its parent category.
+ * Matches Rust `resolve_two_ring_hover` top-to-bottom ordering identically.
  */
-export function describeUprightTextArc(cx, cy, radius, startAngle, endAngle) {
-  const mid = (startAngle + endAngle) / 2;
-  const isBottomHalf = Math.sin(mid) > 0.15;
-  const largeArc = endAngle - startAngle > Math.PI ? 1 : 0;
+export function getSideSubSliceAngles(side, index, count, padRad = 0.04) {
+  const span =
+    side === "left"
+      ? CONVERT_FAN_SPAN_RAD
+      : count <= 1
+        ? MERGE_FAN_SPAN_1_RAD
+        : MERGE_FAN_SPAN_2_RAD;
 
-  if (isBottomHalf) {
-    const start = polarToCartesian(cx, cy, radius + 7, endAngle);
-    const end = polarToCartesian(cx, cy, radius + 7, startAngle);
-    return `M ${start.x.toFixed(2)} ${start.y.toFixed(2)} A ${radius + 7} ${radius + 7} 0 ${largeArc} 0 ${end.x.toFixed(2)} ${end.y.toFixed(2)}`;
+  const halfSpan = span / 2;
+  const step = span / Math.max(count, 1);
+  const relStart = -halfSpan + index * step + padRad / 2;
+  const relEnd = -halfSpan + (index + 1) * step - padRad / 2;
+  const relMid = (relStart + relEnd) / 2;
+
+  if (side === "left") {
+    // Standard SVG angle = PI - rel (so rel < 0 is upper-left, rel > 0 is lower-left)
+    return {
+      start: PI - relEnd,
+      end: PI - relStart,
+      mid: PI - relMid,
+    };
   }
 
-  const start = polarToCartesian(cx, cy, radius, startAngle);
-  const end = polarToCartesian(cx, cy, radius, endAngle);
-  return `M ${start.x.toFixed(2)} ${start.y.toFixed(2)} A ${radius} ${radius} 0 ${largeArc} 1 ${end.x.toFixed(2)} ${end.y.toFixed(2)}`;
+  // Right side: standard SVG angle = rel (rel < 0 is upper-right, rel > 0 is lower-right)
+  return {
+    start: relStart,
+    end: relEnd,
+    mid: relMid,
+  };
 }

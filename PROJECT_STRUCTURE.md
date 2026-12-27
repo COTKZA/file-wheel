@@ -52,14 +52,14 @@ file-wheel/
         │   ├── main.rs                # Binary entry point (hides console in Release builds and calls `fw_app::run()`)
         │   ├── lib.rs                 # App setup: plugins, tray, click-through overlays, hook listener & batch conversion
         │   ├── commands.rs            # Target calculation, selection labels, IPC DTOs, and `hide_toast` command
-        │   ├── state.rs               # Shared runtime state (`AppState`) and radial slice angle resolution
+        │   ├── state.rs               # Shared runtime state (`AppState`) and two-ring category/sub-menu hit resolution
         │   └── tray.rs                # System Tray menu (`Pause / Resume`, `Check for Updates`, `Quit`) & updater flow
         └── ui/                        # WebView frontend (HTML / CSS / local SVG icons / vanilla ES modules)
             ├── index.html             # Radial wheel overlay page (`wheel` window)
             ├── toast.html             # Bottom-right Toast notification page (`toast` window)
             ├── components/            # UI components and offline icon registry
             │   ├── icons.js           # Offline SVG icons (aligned with thesvg.org) and per-format accent colors
-            │   ├── radial-wheel.js    # Dynamic SVG wheel renderer and live hover/pointer tracker
+            │   ├── radial-wheel.js    # Two-ring SVG wheel renderer (primary categories + expandable side sub-menus)
             │   └── toast.js           # Toast notification controller with auto-hide lifecycle
             ├── styles/
             │   └── theme.css          # Modern Dark Glass styles and transitions for wheel & Toast

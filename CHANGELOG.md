@@ -6,6 +6,12 @@ Plain-English release notes for **File Wheel**.
 
 - _No unreleased changes yet._
 
+## 0.3.0 (2026-12-27) - Two-ring expandable wheel: Convert & Merge main categories with side sub-menus
+
+- **Main categories first on open:** holding right-click now opens a clean inner wheel showing just the primary categories — **Convert** (left) and **Merge** (right) — keeping the overlay uncluttered until you pick a side.
+- **Side-expanding sub-menus on hover:** moving the cursor onto **Convert** smoothly fans out its target formats (`PNG`, `JPG`, `WEBP`, `PDF`, `ICO`, `BMP`, hiding the source format when uniform) directly beside it on the left outer ring. Moving onto **Merge** fans out **Merge PDF** and **Merge ZIP** directly beside it on the right outer ring.
+- **Safer release behavior:** releasing in the center hub or while still on an inner category label cancels safely without triggering an unintended action; actions run only when released over an outer sub-menu option.
+
 ## 0.2.1 (2026-12-27) - Full English UI across the wheel, toasts, and updater dialogs
 
 - **English radial wheel labels:** updated category names (`Convert`, `Merge`), merge actions (`Merge PDF`, `Merge ZIP`), file counts (`3 files`), and center hub prompts (`Cancel`, `Release to cancel`) to English.

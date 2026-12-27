@@ -9,12 +9,14 @@ use fw_win32::{get_selected_explorer_files, start_mouse_hook, HookConfig, MouseW
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, Runtime};
 
 use crate::commands::{
-    available_actions_for_selection, convert_selected_files, filter_convertible_images,
+    available_category_actions, convert_selected_files, filter_convertible_images,
     format_selection_label, merge_selected_files_zip, merge_selected_images_pdf, ToastPayload,
-    WheelAction, WheelMovePayload, WheelOpenPayload, WheelTargetDto,
+    WheelAction, WheelCategory, WheelCategoryGroupDto, WheelMovePayload, WheelOpenPayload,
+    WheelTargetDto,
 };
 use crate::state::{
-    resolve_slice_index, AppState, WHEEL_DEADZONE_LOGICAL_PX, WHEEL_WINDOW_LOGICAL_SIZE,
+    resolve_two_ring_hover, AppState, WHEEL_DEADZONE_LOGICAL_PX, WHEEL_OUTER_RING_START_PX,
+    WHEEL_WINDOW_LOGICAL_SIZE,
 };
 
 const TOAST_WINDOW_LOGICAL_WIDTH: f64 = 360.0;
@@ -98,17 +100,18 @@ fn spawn_mouse_hook_listener<R: Runtime>(app: AppHandle<R>) {
 
         let all_files = ctx.selected_files;
         let images = filter_convertible_images(&all_files);
-        let actions = available_actions_for_selection(&all_files, &images);
-        if actions.is_empty() {
+        let (convert_actions, merge_actions) = available_category_actions(&all_files, &images);
+        if convert_actions.is_empty() && merge_actions.is_empty() {
             return false;
         }
 
         if let Ok(mut guard) = state.lock() {
             guard.active_files = all_files;
             guard.active_images = images;
-            guard.active_actions = actions;
+            guard.convert_actions = convert_actions;
+            guard.merge_actions = merge_actions;
             guard.origin_pos = Some((x, y));
-            guard.hovered_index = None;
+            guard.hover = Default::default();
         }
 
         true
@@ -131,16 +134,41 @@ fn handle_wheel_event<R: Runtime>(app: &AppHandle<R>, event: MouseWheelEvent) {
                 let Ok(guard) = state.lock() else {
                     return;
                 };
+
+                let mut categories = Vec::new();
+                if !guard.convert_actions.is_empty() {
+                    categories.push(WheelCategoryGroupDto {
+                        id: WheelCategory::Convert.id().to_string(),
+                        label: WheelCategory::Convert.label().to_string(),
+                        side: "left".to_string(),
+                        items: guard
+                            .convert_actions
+                            .iter()
+                            .copied()
+                            .map(WheelTargetDto::from)
+                            .collect(),
+                    });
+                }
+                if !guard.merge_actions.is_empty() {
+                    categories.push(WheelCategoryGroupDto {
+                        id: WheelCategory::Merge.id().to_string(),
+                        label: WheelCategory::Merge.label().to_string(),
+                        side: "right".to_string(),
+                        items: guard
+                            .merge_actions
+                            .iter()
+                            .copied()
+                            .map(WheelTargetDto::from)
+                            .collect(),
+                    });
+                }
+
                 WheelOpenPayload {
-                    targets: guard
-                        .active_actions
-                        .iter()
-                        .copied()
-                        .map(WheelTargetDto::from)
-                        .collect(),
+                    categories,
                     file_count: guard.active_files.len(),
                     file_label: format_selection_label(&guard.active_files),
                     deadzone_px: WHEEL_DEADZONE_LOGICAL_PX,
+                    outer_ring_start_px: WHEEL_OUTER_RING_START_PX,
                 }
             };
 
@@ -173,19 +201,20 @@ fn handle_wheel_event<R: Runtime>(app: &AppHandle<R>, event: MouseWheelEvent) {
 
                 let dx = (x - ox) as f64 / scale;
                 let dy = (y - oy) as f64 / scale;
-                let hovered = resolve_slice_index(
+                let hover = resolve_two_ring_hover(
                     dx,
                     dy,
-                    guard.active_actions.len(),
-                    WHEEL_DEADZONE_LOGICAL_PX,
+                    guard.convert_actions.len(),
+                    guard.merge_actions.len(),
                 );
-                guard.hovered_index = hovered;
+                guard.hover = hover;
 
                 WheelMovePayload {
                     dx,
                     dy,
-                    hovered_index: hovered,
-                    in_deadzone: hovered.is_none(),
+                    active_category: hover.active_category.map(|c| c.id().to_string()),
+                    hovered_sub_index: hover.hovered_sub_index,
+                    in_deadzone: hover.active_category.is_none(),
                 }
             };
 
@@ -219,18 +248,26 @@ fn handle_wheel_event<R: Runtime>(app: &AppHandle<R>, event: MouseWheelEvent) {
 
                 let all_files = std::mem::take(&mut guard.active_files);
                 let images = std::mem::take(&mut guard.active_images);
-                let actions = std::mem::take(&mut guard.active_actions);
+                let convert_actions = std::mem::take(&mut guard.convert_actions);
+                let merge_actions = std::mem::take(&mut guard.merge_actions);
                 let origin = guard.origin_pos.take();
-                guard.hovered_index = None;
+                guard.hover = Default::default();
 
-                let chosen_idx = origin.and_then(|(ox, oy)| {
+                let chosen_action = origin.and_then(|(ox, oy)| {
                     let dx = (x - ox) as f64 / scale;
                     let dy = (y - oy) as f64 / scale;
-                    resolve_slice_index(dx, dy, actions.len(), WHEEL_DEADZONE_LOGICAL_PX)
+                    let hit =
+                        resolve_two_ring_hover(dx, dy, convert_actions.len(), merge_actions.len());
+                    let cat = hit.active_category?;
+                    let sub_idx = hit.hovered_sub_index?;
+                    let list = match cat {
+                        WheelCategory::Convert => &convert_actions,
+                        WheelCategory::Merge => &merge_actions,
+                    };
+                    list.get(sub_idx).copied()
                 });
 
-                chosen_idx
-                    .and_then(|idx| actions.get(idx).copied().map(|act| (all_files, images, act)))
+                chosen_action.map(|act| (all_files, images, act))
             };
 
             let Some((all_files, images, action)) = selection else {

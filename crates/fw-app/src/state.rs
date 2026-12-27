@@ -1,13 +1,34 @@
-use std::f64::consts::{FRAC_PI_2, TAU};
 use std::path::PathBuf;
 
-use crate::commands::WheelAction;
+use crate::commands::{WheelAction, WheelCategory};
 
 /// Logical pixel radius of the center cancel zone on the radial wheel.
-pub const WHEEL_DEADZONE_LOGICAL_PX: f64 = 50.0;
+pub const WHEEL_DEADZONE_LOGICAL_PX: f64 = 54.0;
+
+/// Logical pixel boundary between the inner main category ring and the outer sub-menu ring.
+pub const WHEEL_OUTER_RING_START_PX: f64 = 126.0;
 
 /// Logical width/height of the transparent radial wheel overlay window.
-pub const WHEEL_WINDOW_LOGICAL_SIZE: f64 = 460.0;
+pub const WHEEL_WINDOW_LOGICAL_SIZE: f64 = 520.0;
+
+/// Angular span (in radians) for the Convert sub-menu fan on the left side (168 degrees).
+pub const CONVERT_FAN_SPAN_RAD: f64 = 168.0_f64 * std::f64::consts::PI / 180.0;
+
+/// Angular span (in radians) for the Merge sub-menu fan on the right side (96 degrees for 2 items).
+pub const MERGE_FAN_SPAN_2_RAD: f64 = 96.0_f64 * std::f64::consts::PI / 180.0;
+
+/// Angular span (in radians) for a single-item Merge sub-menu fan on the right side (60 degrees).
+pub const MERGE_FAN_SPAN_1_RAD: f64 = 60.0_f64 * std::f64::consts::PI / 180.0;
+
+/// Small forgiveness margin (in radians) at the outer fan edges so fast flicks feel crisp.
+const FAN_EDGE_MARGIN_RAD: f64 = 0.22;
+
+/// Resolved hover state for the two-ring concentric radial wheel.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct WheelHoverState {
+    pub active_category: Option<WheelCategory>,
+    pub hovered_sub_index: Option<usize>,
+}
 
 /// Shared runtime state for the File Wheel app.
 #[derive(Debug, Default)]
@@ -15,9 +36,10 @@ pub struct AppState {
     pub paused: bool,
     pub active_files: Vec<PathBuf>,
     pub active_images: Vec<PathBuf>,
-    pub active_actions: Vec<WheelAction>,
+    pub convert_actions: Vec<WheelAction>,
+    pub merge_actions: Vec<WheelAction>,
     pub origin_pos: Option<(i32, i32)>,
-    pub hovered_index: Option<usize>,
+    pub hover: WheelHoverState,
 }
 
 impl AppState {
@@ -28,44 +50,97 @@ impl AppState {
     pub fn clear_session(&mut self) {
         self.active_files.clear();
         self.active_images.clear();
-        self.active_actions.clear();
+        self.convert_actions.clear();
+        self.merge_actions.clear();
         self.origin_pos = None;
-        self.hovered_index = None;
+        self.hover = WheelHoverState::default();
+    }
+
+    pub fn actions_for(&self, category: WheelCategory) -> &[WheelAction] {
+        match category {
+            WheelCategory::Convert => &self.convert_actions,
+            WheelCategory::Merge => &self.merge_actions,
+        }
     }
 }
 
-/// Resolve which radial slice index is pointed to by logical offset `(dx, dy)` from the wheel center.
+/// Resolve which main category (inner ring) and sub-item (outer side fan) are hovered
+/// for logical cursor offset `(dx, dy)` from the wheel center.
 ///
-/// Slice `0` is centered at 12 o'clock (top) and subsequent slices proceed clockwise.
-/// Returns `None` when inside the center dead-zone (cancel region).
-pub fn resolve_slice_index(
+/// - `r < 54px`: Center cancel zone (`active_category = None`, `hovered_sub_index = None`).
+/// - `54px <= r < 126px`: Inner category ring — selects **Convert** (left) or **Merge** (right)
+///   so its sub-menu fans out right beside it, without selecting an executable action yet.
+/// - `r >= 126px`: Outer sub-menu ring — resolves the exact sub-item inside the active category's fan.
+pub fn resolve_two_ring_hover(
     dx: f64,
     dy: f64,
-    slice_count: usize,
-    deadzone_px: f64,
-) -> Option<usize> {
-    if slice_count == 0 {
-        return None;
+    convert_count: usize,
+    merge_count: usize,
+) -> WheelHoverState {
+    let has_convert = convert_count > 0;
+    let has_merge = merge_count > 0;
+
+    if !has_convert && !has_merge {
+        return WheelHoverState::default();
     }
 
     let dist = (dx * dx + dy * dy).sqrt();
-    if dist < deadzone_px {
-        return None;
+    if dist < WHEEL_DEADZONE_LOGICAL_PX {
+        return WheelHoverState::default();
     }
 
-    if slice_count == 1 {
-        return Some(0);
+    let active_category = match (has_convert, has_merge) {
+        (true, true) => {
+            if dx < 0.0 {
+                WheelCategory::Convert
+            } else {
+                WheelCategory::Merge
+            }
+        }
+        (true, false) => WheelCategory::Convert,
+        (false, true) => WheelCategory::Merge,
+        (false, false) => return WheelHoverState::default(),
+    };
+
+    if dist < WHEEL_OUTER_RING_START_PX {
+        return WheelHoverState {
+            active_category: Some(active_category),
+            hovered_sub_index: None,
+        };
     }
 
-    let mut angle = dy.atan2(dx) + FRAC_PI_2;
-    if angle < 0.0 {
-        angle += TAU;
+    let (count, rel_angle, span) = match active_category {
+        WheelCategory::Convert => {
+            // Left half: atan2(dy, -dx) runs smoothly from negative (top-left) through 0 (left) to positive (bottom-left).
+            (convert_count, dy.atan2(-dx), CONVERT_FAN_SPAN_RAD)
+        }
+        WheelCategory::Merge => {
+            // Right half: atan2(dy, dx) runs smoothly from negative (top-right) through 0 (right) to positive (bottom-right).
+            let span = if merge_count <= 1 {
+                MERGE_FAN_SPAN_1_RAD
+            } else {
+                MERGE_FAN_SPAN_2_RAD
+            };
+            (merge_count, dy.atan2(dx), span)
+        }
+    };
+
+    let half_span = span / 2.0;
+    if rel_angle.abs() > half_span + FAN_EDGE_MARGIN_RAD {
+        return WheelHoverState {
+            active_category: Some(active_category),
+            hovered_sub_index: None,
+        };
     }
 
-    let step = TAU / slice_count as f64;
-    let shifted = (angle + step / 2.0) % TAU;
-    let idx = (shifted / step).floor() as usize;
-    Some(idx.min(slice_count - 1))
+    let clamped = rel_angle.clamp(-half_span, half_span);
+    let normalized = (clamped + half_span) / span; // 0.0 (top) .. 1.0 (bottom)
+    let idx = ((normalized * count as f64).floor() as usize).min(count - 1);
+
+    WheelHoverState {
+        active_category: Some(active_category),
+        hovered_sub_index: Some(idx),
+    }
 }
 
 #[cfg(test)]
@@ -73,19 +148,48 @@ mod tests {
     use super::*;
 
     #[test]
-    fn deadzone_returns_none() {
-        assert_eq!(resolve_slice_index(0.0, 0.0, 7, 50.0), None);
-        assert_eq!(resolve_slice_index(25.0, 25.0, 7, 50.0), None);
+    fn center_deadzone_cancels_cleanly() {
+        let hit = resolve_two_ring_hover(10.0, -15.0, 5, 2);
+        assert_eq!(hit, WheelHoverState::default());
     }
 
     #[test]
-    fn top_direction_maps_to_slice_zero() {
-        assert_eq!(resolve_slice_index(0.0, -100.0, 7, 50.0), Some(0));
-        assert_eq!(resolve_slice_index(0.0, -100.0, 1, 50.0), Some(0));
+    fn inner_ring_expands_category_without_selecting_action() {
+        let left = resolve_two_ring_hover(-90.0, 0.0, 5, 2);
+        assert_eq!(left.active_category, Some(WheelCategory::Convert));
+        assert_eq!(left.hovered_sub_index, None);
+
+        let right = resolve_two_ring_hover(90.0, 0.0, 5, 2);
+        assert_eq!(right.active_category, Some(WheelCategory::Merge));
+        assert_eq!(right.hovered_sub_index, None);
     }
 
     #[test]
-    fn bottom_direction_maps_to_opposite_slice_for_even_count() {
-        assert_eq!(resolve_slice_index(0.0, 100.0, 8, 50.0), Some(4));
+    fn outer_left_ring_selects_convert_items_top_to_bottom() {
+        // Middle left -> middle item (index 2 of 5)
+        let mid = resolve_two_ring_hover(-180.0, 0.0, 5, 2);
+        assert_eq!(mid.active_category, Some(WheelCategory::Convert));
+        assert_eq!(mid.hovered_sub_index, Some(2));
+
+        // Upper left -> first item (index 0)
+        let top = resolve_two_ring_hover(-100.0, -160.0, 5, 2);
+        assert_eq!(top.active_category, Some(WheelCategory::Convert));
+        assert_eq!(top.hovered_sub_index, Some(0));
+
+        // Lower left -> last item (index 4)
+        let bottom = resolve_two_ring_hover(-100.0, 160.0, 5, 2);
+        assert_eq!(bottom.active_category, Some(WheelCategory::Convert));
+        assert_eq!(bottom.hovered_sub_index, Some(4));
+    }
+
+    #[test]
+    fn outer_right_ring_selects_merge_pdf_and_merge_zip() {
+        let pdf = resolve_two_ring_hover(170.0, -50.0, 5, 2);
+        assert_eq!(pdf.active_category, Some(WheelCategory::Merge));
+        assert_eq!(pdf.hovered_sub_index, Some(0));
+
+        let zip = resolve_two_ring_hover(170.0, 50.0, 5, 2);
+        assert_eq!(zip.active_category, Some(WheelCategory::Merge));
+        assert_eq!(zip.hovered_sub_index, Some(1));
     }
 }
