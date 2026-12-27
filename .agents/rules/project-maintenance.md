@@ -19,3 +19,7 @@ These rules always apply to every change in the `file-wheel` repository:
 - Whenever you create, move, rename, or delete a file or directory in this repository, update `PROJECT_STRUCTURE.md` in the same change.
 - Keep both the directory tree and the file descriptions aligned with what actually exists on disk.
 - Never leave stale or missing paths in `PROJECT_STRUCTURE.md`.
+
+## 3. Keep Release Installer Filenames Lowercase (`file-wheel-<version>-x64-setup.exe`)
+- Always keep `assetNamePattern: "file-wheel-[version]-[arch][setup][ext]"` and `includeUpdaterJson: true` in `.github/workflows/release.yml`.
+- Every published Windows installer must follow the lowercase, hyphen-separated format `file-wheel-<version>-x64-setup.exe` (and `file-wheel-<version>-x64-setup.exe.sig`), with `<version>` synced automatically from the release version.
