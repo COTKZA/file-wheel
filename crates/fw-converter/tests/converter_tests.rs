@@ -4,7 +4,10 @@ use std::path::{Path, PathBuf};
 
 use flate2::read::DeflateDecoder;
 use fw_converter::{
-    convert_batch, convert_file, merge_to_pdf, merge_to_zip, unique_output_path, ImageFormat,
+    convert_batch, convert_file, convert_file_with_options, extract_zip_with_options,
+    is_zip_archive, merge_to_pdf, merge_to_pdf_with_options, merge_to_zip,
+    merge_to_zip_with_options, resize_file_with_options, unique_output_path, ConvertOptions,
+    ExtractMode, ImageFormat, ResizePreset,
 };
 use image::{ImageFormat as ImgFormat, Rgba, RgbaImage};
 
@@ -230,6 +233,278 @@ fn merges_multiple_files_into_valid_zip_archive_with_utf8_names() {
 
     let second_zip = merge_to_zip(&inputs).expect("second zip should avoid collision");
     assert_eq!(second_zip, dir.join("pic_merged_1.zip"));
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn convert_quality_and_custom_subfolder_options_work_safely() {
+    let dir = std::env::temp_dir().join("fw_converter_options_test");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+
+    // High-entropy image so JPEG quality 80 vs 95 produces a measurable size difference.
+    let src = dir.join("photo.png");
+    let mut img = RgbaImage::new(256, 256);
+    for (x, y, pixel) in img.enumerate_pixels_mut() {
+        let r = (((x * 37) ^ (y * 17)) & 0xff) as u8;
+        let g = ((x * 13 + y * 53) & 0xff) as u8;
+        let b = ((x.wrapping_mul(y) ^ 0x5a) & 0xff) as u8;
+        *pixel = Rgba([r, g, b, 255]);
+    }
+    img.save_with_format(&src, ImgFormat::Png).unwrap();
+
+    let out_dir = dir.join("Converted");
+    let q80 = convert_file_with_options(
+        &src,
+        ImageFormat::Jpg,
+        &ConvertOptions {
+            quality: 80,
+            output_dir: Some(out_dir.clone()),
+        },
+    )
+    .expect("q80 conversion should succeed");
+    assert_eq!(q80, out_dir.join("photo.jpg"));
+    assert!(out_dir.is_dir());
+
+    let q100 = convert_file_with_options(
+        &src,
+        ImageFormat::Jpg,
+        &ConvertOptions {
+            quality: 100,
+            output_dir: Some(out_dir.clone()),
+        },
+    )
+    .expect("q100 conversion should succeed");
+    assert_eq!(q100, out_dir.join("photo_1.jpg"));
+
+    let size_80 = fs::metadata(&q80).unwrap().len();
+    let size_100 = fs::metadata(&q100).unwrap().len();
+    assert!(
+        size_100 > size_80,
+        "expected quality 100 ({size_100}) > quality 80 ({size_80})"
+    );
+
+    let merged_pdf = merge_to_pdf_with_options(
+        std::slice::from_ref(&src),
+        &ConvertOptions {
+            quality: 80,
+            output_dir: Some(out_dir.clone()),
+        },
+    )
+    .expect("merge pdf into subfolder should succeed");
+    assert_eq!(merged_pdf, out_dir.join("photo.pdf"));
+
+    let merged_zip = merge_to_zip_with_options(
+        &[src],
+        &ConvertOptions {
+            quality: 90,
+            output_dir: Some(out_dir.clone()),
+        },
+    )
+    .expect("merge zip into subfolder should succeed");
+    assert_eq!(merged_zip, out_dir.join("photo.zip"));
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// Build a single-entry synthetic PKZIP archive for security and error-path tests.
+fn build_synthetic_zip(entry_name: &str, payload: &[u8], flags: u16, corrupt_crc: bool) -> Vec<u8> {
+    let name_bytes = entry_name.as_bytes();
+    let mut hasher = crc32fast::Hasher::new();
+    hasher.update(payload);
+    let mut crc = hasher.finalize();
+    if corrupt_crc {
+        crc ^= 0xDEAD_BEEF;
+    }
+
+    let size = payload.len() as u32;
+    let name_len = name_bytes.len() as u16;
+    let mut out = Vec::new();
+
+    // Local file header
+    out.extend_from_slice(&0x0403_4b50u32.to_le_bytes());
+    out.extend_from_slice(&20u16.to_le_bytes());
+    out.extend_from_slice(&flags.to_le_bytes());
+    out.extend_from_slice(&0u16.to_le_bytes()); // STORE
+    out.extend_from_slice(&0u16.to_le_bytes());
+    out.extend_from_slice(&0x0021u16.to_le_bytes());
+    out.extend_from_slice(&crc.to_le_bytes());
+    out.extend_from_slice(&size.to_le_bytes());
+    out.extend_from_slice(&size.to_le_bytes());
+    out.extend_from_slice(&name_len.to_le_bytes());
+    out.extend_from_slice(&0u16.to_le_bytes());
+    out.extend_from_slice(name_bytes);
+    out.extend_from_slice(payload);
+
+    let cd_offset = out.len() as u32;
+    // Central directory header
+    out.extend_from_slice(&0x0201_4b50u32.to_le_bytes());
+    out.extend_from_slice(&20u16.to_le_bytes());
+    out.extend_from_slice(&20u16.to_le_bytes());
+    out.extend_from_slice(&flags.to_le_bytes());
+    out.extend_from_slice(&0u16.to_le_bytes());
+    out.extend_from_slice(&0u16.to_le_bytes());
+    out.extend_from_slice(&0x0021u16.to_le_bytes());
+    out.extend_from_slice(&crc.to_le_bytes());
+    out.extend_from_slice(&size.to_le_bytes());
+    out.extend_from_slice(&size.to_le_bytes());
+    out.extend_from_slice(&name_len.to_le_bytes());
+    out.extend_from_slice(&0u16.to_le_bytes());
+    out.extend_from_slice(&0u16.to_le_bytes());
+    out.extend_from_slice(&0u16.to_le_bytes());
+    out.extend_from_slice(&0u16.to_le_bytes());
+    out.extend_from_slice(&0u32.to_le_bytes());
+    out.extend_from_slice(&0u32.to_le_bytes());
+    out.extend_from_slice(name_bytes);
+
+    let cd_size = (out.len() as u32) - cd_offset;
+    // End of central directory
+    out.extend_from_slice(&0x0605_4b50u32.to_le_bytes());
+    out.extend_from_slice(&0u16.to_le_bytes());
+    out.extend_from_slice(&0u16.to_le_bytes());
+    out.extend_from_slice(&1u16.to_le_bytes());
+    out.extend_from_slice(&1u16.to_le_bytes());
+    out.extend_from_slice(&cd_size.to_le_bytes());
+    out.extend_from_slice(&cd_offset.to_le_bytes());
+    out.extend_from_slice(&0u16.to_le_bytes());
+    out
+}
+
+#[test]
+fn resizes_images_with_aspect_ratio_no_upscale_and_collision_safety() {
+    let dir = std::env::temp_dir().join("fw_converter_resize_test");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+
+    // Large landscape image (2400x1200) -> 50% (1200x600), 1920px (1920x960), 1080px (1080x540)
+    let large = dir.join("wide.jpg");
+    let mut img = image::RgbImage::new(2400, 1200);
+    for (x, y, pixel) in img.enumerate_pixels_mut() {
+        *pixel = image::Rgb([
+            ((x * 3) & 0xff) as u8,
+            ((y * 5) & 0xff) as u8,
+            (((x + y) * 2) & 0xff) as u8,
+        ]);
+    }
+    img.save_with_format(&large, ImgFormat::Jpeg).unwrap();
+
+    let opts = ConvertOptions {
+        quality: 80,
+        output_dir: Some(dir.join("Resized")),
+    };
+    let half = resize_file_with_options(&large, ResizePreset::Half, &opts).unwrap();
+    assert_eq!(half, dir.join("Resized").join("wide_50pct.jpg"));
+    let dec_half = image::open(&half).unwrap();
+    assert_eq!((dec_half.width(), dec_half.height()), (1200, 600));
+
+    let max1920 = resize_file_with_options(&large, ResizePreset::Max1920, &opts).unwrap();
+    let dec_1920 = image::open(&max1920).unwrap();
+    assert_eq!((dec_1920.width(), dec_1920.height()), (1920, 960));
+
+    let max1080 = resize_file_with_options(&large, ResizePreset::Max1080, &opts).unwrap();
+    let dec_1080 = image::open(&max1080).unwrap();
+    assert_eq!((dec_1080.width(), dec_1080.height()), (1080, 540));
+
+    // Collision increments suffix without overwriting
+    let max1080_second = resize_file_with_options(&large, ResizePreset::Max1080, &opts).unwrap();
+    assert_eq!(max1080_second, dir.join("Resized").join("wide_1080px_1.jpg"));
+
+    // Small image never upscales for Max1920 / Max1080
+    let small = dir.join("icon.png");
+    create_sample_png(&small, 400, 300);
+    let no_upscale = resize_file_with_options(&small, ResizePreset::Max1920, &ConvertOptions::default()).unwrap();
+    assert_eq!(no_upscale, dir.join("icon_1920px.png"));
+    let dec_small = image::open(&no_upscale).unwrap();
+    assert_eq!((dec_small.width(), dec_small.height()), (400, 300));
+
+    // Quality option produces measurable JPG size difference
+    let q100 = resize_file_with_options(
+        &large,
+        ResizePreset::Max1080,
+        &ConvertOptions {
+            quality: 100,
+            output_dir: Some(dir.join("Resized")),
+        },
+    )
+    .unwrap();
+    assert!(
+        fs::metadata(&q100).unwrap().len() > fs::metadata(&max1080).unwrap().len(),
+        "expected quality 100 resized JPG to be larger than quality 80"
+    );
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn extracts_zip_round_trip_with_utf8_and_collision_safety() {
+    let dir = std::env::temp_dir().join("fw_converter_extract_test");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+
+    let img = dir.join("pic.png");
+    let txt = dir.join("บันทึก.txt");
+    create_sample_png(&img, 48, 48);
+    let text_payload = "สวัสดี File Wheel ZIP extract! ".repeat(15);
+    fs::write(&txt, text_payload.as_bytes()).unwrap();
+
+    let zip_path = merge_to_zip(&[img.clone(), txt.clone()]).unwrap();
+    assert!(is_zip_archive(&zip_path));
+    assert!(!is_zip_archive(&img));
+
+    // ToFolder creates pic_merged/
+    let first = extract_zip_with_options(&zip_path, ExtractMode::ToFolder, &ConvertOptions::default()).unwrap();
+    assert_eq!(first.output_dir, dir.join("pic_merged"));
+    assert_eq!(first.file_count, 2);
+    assert_eq!(fs::read(first.output_dir.join("pic.png")).unwrap(), fs::read(&img).unwrap());
+    assert_eq!(fs::read(first.output_dir.join("บันทึก.txt")).unwrap(), text_payload.as_bytes());
+
+    // Extracting again ToFolder avoids collision via _1 folder
+    let second = extract_zip_with_options(&zip_path, ExtractMode::ToFolder, &ConvertOptions::default()).unwrap();
+    assert_eq!(second.output_dir, dir.join("pic_merged_1"));
+    assert_eq!(second.file_count, 2);
+
+    // Extract Here avoids overwriting existing pic.png / บันทึก.txt
+    let here = extract_zip_with_options(&zip_path, ExtractMode::Here, &ConvertOptions::default()).unwrap();
+    assert_eq!(here.output_dir, dir);
+    assert_eq!(here.file_count, 2);
+    assert!(dir.join("pic_1.png").exists());
+    assert!(dir.join("บันทึก_1.txt").exists());
+
+    // Nested directory entry round-trip
+    let nested_zip = dir.join("nested.zip");
+    fs::write(&nested_zip, build_synthetic_zip("sub/dir/hello.txt", b"nested ok", 1 << 11, false)).unwrap();
+    let nested = extract_zip_with_options(&nested_zip, ExtractMode::ToFolder, &ConvertOptions::default()).unwrap();
+    assert_eq!(nested.file_count, 1);
+    assert_eq!(
+        fs::read(nested.output_dir.join("sub").join("dir").join("hello.txt")).unwrap(),
+        b"nested ok"
+    );
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn extract_rejects_zip_slip_crc_mismatch_and_encrypted_entries() {
+    let dir = std::env::temp_dir().join("fw_converter_extract_security_test");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+
+    let slip_zip = dir.join("slip.zip");
+    fs::write(&slip_zip, build_synthetic_zip("../evil.txt", b"boom", 0, false)).unwrap();
+    assert!(extract_zip_with_options(&slip_zip, ExtractMode::ToFolder, &ConvertOptions::default()).is_err());
+
+    let drive_zip = dir.join("drive.zip");
+    fs::write(&drive_zip, build_synthetic_zip("C:/evil.txt", b"boom", 0, false)).unwrap();
+    assert!(extract_zip_with_options(&drive_zip, ExtractMode::ToFolder, &ConvertOptions::default()).is_err());
+
+    let crc_zip = dir.join("corrupt.zip");
+    fs::write(&crc_zip, build_synthetic_zip("bad.txt", b"hello", 0, true)).unwrap();
+    assert!(extract_zip_with_options(&crc_zip, ExtractMode::ToFolder, &ConvertOptions::default()).is_err());
+
+    let enc_zip = dir.join("encrypted.zip");
+    fs::write(&enc_zip, build_synthetic_zip("secret.txt", b"hidden", 0x0001, false)).unwrap();
+    assert!(extract_zip_with_options(&enc_zip, ExtractMode::ToFolder, &ConvertOptions::default()).is_err());
 
     let _ = fs::remove_dir_all(&dir);
 }

@@ -208,12 +208,16 @@ This is a **0%-saturation achromatic palette** — there are intentionally no Pr
 
 File Wheel uses two frameless, transparent, always-on-top, click-through overlay windows (`focus: false`, `shadow: false`, `skipTaskbar: true`) scaled cleanly by Windows DPI (`scale_factor`):
 
-- **Two-Ring Concentric Radial Wheel (`wheel` window: `520×520` logical px):** centered directly on the cursor coordinates where the 250 ms right-click hold triggered.
+- **Three-Category Radial Wheel (`wheel` window: `520×520` logical px):** clamped inside the active monitor's usable work area (including negative-coordinate secondary monitors, with `8 px` margin).
   - **Center cancel dead-zone:** `r < 54px` (`104px` hub diameter with `2px` optical gap). Releasing here cancels safely.
-  - **Inner primary category ring:** `r = 60px` to `122px` (`62px` radial thickness), label midline at `r = 91px`. **Convert** sits on the left semicircle; **Merge** sits on the right semicircle (or full ring if only 2+ non-image files are selected).
-  - **Optical channel gap:** `10px` clear breathing ring (`122px–132px`) separating primary categories from expanded side sub-menus.
-  - **Outer expandable side fan:** `r = 132px` to `236px` (`104px` radial thickness), label midline at `r = 185px`. **Convert** fans across `168°` on the left; **Merge** fans across `96°` for two items (`Merge PDF`, `Merge ZIP`) or `60°` for one item (`Merge ZIP`).
-  - **Edge forgiveness margin:** `0.22 rad` tolerance at fan boundaries so fast flick gestures register reliably.
+  - **Inner primary category ring:** `r = 60px` to `122px` (`62px` radial thickness), label midline at `r = 91px`.
+    - **1+ images selected:** 3 equal `120°` sectors — **Resize** (top, `-90°`), **Convert** (lower-left, `150°`), **Merge** (lower-right, `30°`).
+    - **1 `.zip` selected:** single **Extract** ring (`To Folder`, `Extract Here`).
+    - **1+ `.zip` with 2+ total files (no images):** **Extract** (left) and **Merge** (`Merge ZIP`, right).
+    - **2+ other files:** single **Merge** ring (`Merge ZIP`).
+  - **Optical channel gap:** `10px` clear breathing ring (`122px–132px`) separating primary categories from expanded outer sub-menus.
+  - **Outer expandable fan:** `r = 132px` to `236px` (`104px` radial thickness), label midline at `r = 185px`. Spans scale by item count (`156°` Convert, `120°` Resize, `104°` 2-item fans, `84°` 1-item fans).
+  - **Sticky Active Category Hysteresis:** once the cursor enters the outer ring (`r >= 126px`), the expanded category stays locked across its full fan arc (plus `0.22 rad` edge forgiveness) so diagonal drags to corner items never collapse the menu.
 - **Toast Notification Overlay (`toast` window: `360×110` logical px):** anchored to the bottom-right corner of the primary monitor (`20px` from the right edge, `64px` above the bottom edge to clear the Windows taskbar), with `10px` inner stage padding.
 - **Spacing scale:** tight optical steps (`xs: 4px`, `sm: 8px`, `md: 12px`, `lg: 16px`, `xl: 20px`) keep icon-to-label gaps (`5px` inside wedges) and Toast internal rhythm (`13px 16px` padding, `12px` icon-to-text gap) consistent.
 
@@ -251,7 +255,7 @@ Liquid Glass builds depth through a **four-layer achromatic optical stack** tune
 - **Circular center hub:** pure circle (`50%` radius, `104×104px`) anchoring visual balance and framing the dead-zone cancel target.
 - **Category pills:** full capsule (`999px` radius) inside the center hub separating the uppercase mode badge from the target title.
 - **Toast card:** rounded liquid-glass rectangle (`18px` radius) paired with a monochrome squircle icon container (`11px` radius, `36×36px`).
-- **System Tray badges:** 32×32 supersampled PNG rounded-square badges (`28/128` corner radius ratio) styled neutrally so icons stay clean on both Light and Dark Windows taskbars.
+- **System Tray badges:** 32×32 supersampled PNG rounded-square badges styled neutrally so icons stay clean on both Light and Dark Windows taskbars.
 - **Iconography:** clean `20px–22px` monochrome outline SVG icons (`stroke-width: 1.8–1.9`, round caps/joins, inheriting `currentColor`) stored locally following **[theSVG](https://thesvg.org/)** offline-first packaging guidelines.
 
 ## Components
@@ -284,11 +288,18 @@ Compact capsule indicator inside the center hub clarifying the current mode.
 - **Light mode:** `light-pill-bg` fill with `light-text-primary` ink (muted slightly at rest).
 
 ### Toast Notification Card
-Bottom-right confirmation card displayed after batch conversion, PDF merge, or ZIP archiving finishes.
+Bottom-right confirmation and live-progress card displayed during and after batch conversion, resizing, PDF merge, ZIP archiving, or extraction.
 - **Shape:** rounded rectangle (`18px`), minimum height `72px`, internal padding `13px 16px`, `12px` gap.
 - **Material:** `dark-glass-toast` or `light-glass-toast` with `backdrop-filter: blur(22px) saturate(140%)`, specular top-edge bevel, and matching ambient drop shadow.
-- **Icon tile:** `36×36px`, `11px` radius, neutral tinted fill (`dark-pill-bg` / `light-pill-bg`) and monochrome hairline border. Outcome (`success`, `error`, `info`) is communicated cleanly by the SVG glyph (checkmark, cross circle, info circle) and headline copy.
-- **Lifecycle:** slides in (`240ms`), stays `2800ms`, fades out (`240ms`), then calls `hide_toast`.
+- **Icon tile:** `36×36px`, `11px` radius, neutral tinted fill (`dark-pill-bg` / `light-pill-bg`) and monochrome hairline border. Outcome (`success`, `error`, `info`, `working`) is communicated cleanly by the SVG glyph (checkmark, cross circle, info circle, or spinning 270° arc).
+- **Working & clickable states:** `working` toasts stay open (`persistent: true`) while updating progress (`Converting 4 of 12…`) and spinning smoothly (static under `prefers-reduced-motion`). Completed toasts with a `revealPath` toggle cursor pass-through off, pause auto-dismiss on hover, display a trailing external-arrow icon, and open File Explorer (`/select` for files, direct folder open for extracted directories).
+
+### Solid Monochrome Settings Window (`480×576`, non-Glass)
+Dedicated configuration window designed for crisp readability with zero translucency (`transparent: false`, `decorations: false`, `shadow: true`).
+- **Surface tokens:** solid two-layer achromatic neutrals — Dark (`#111113` canvas, `#18181b` panel, `#222226` hover, `#27272a` hairline border, `#52525b` strong border) and Light (`#f4f4f6` canvas, `#ffffff` panel, `#e4e4e7` border, `#18181b` strong border).
+- **Layout:** custom draggable top bar (icon, title, version pill, close button), two-tab switcher (**General** / **Output**) with a `2px` underline indicator, stacked single-panel rows, and a fixed footer.
+- **Controls:** binary pill switches (`44×24px`), monochrome Hold Delay range slider (`150–500 ms`) with filled left track and clickable preset scale labels, 3-card miniature wheel **Theme** picker (**System**, **Dark**, **Light**), 3-way segmented controls (**Output Quality**, **Save Location**), and inline **Browse… / Open** folder controls.
+- **Footer reset:** left-aligned ghost button (**Reset defaults**, disabled when all preferences match defaults) uses a safe two-step inline confirmation (**Confirm reset?**, 3.5 s timeout, `Esc` cancels confirm before closing window) beside the automatic save status text and primary **Done** button.
 
 ### System Tray Menu & Theme Switcher
 Native Windows Notification Area right-click menu controlling app state and theme selection.

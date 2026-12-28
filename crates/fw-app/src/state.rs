@@ -1,4 +1,8 @@
+use std::f64::consts::PI;
 use std::path::PathBuf;
+
+use fw_win32::clamp_hold_threshold_ms;
+use serde::{Deserialize, Serialize};
 
 use crate::commands::{WheelAction, WheelCategory};
 
@@ -11,20 +15,79 @@ pub const WHEEL_OUTER_RING_START_PX: f64 = 126.0;
 /// Logical width/height of the transparent radial wheel overlay window.
 pub const WHEEL_WINDOW_LOGICAL_SIZE: f64 = 520.0;
 
-/// Angular span (in radians) for the Convert sub-menu fan on the left side (168 degrees).
-pub const CONVERT_FAN_SPAN_RAD: f64 = 168.0_f64 * std::f64::consts::PI / 180.0;
+/// Logical pixel breathing margin kept inside monitor work areas when clamping the wheel.
+pub const WHEEL_EDGE_MARGIN_LOGICAL_PX: f64 = 8.0;
 
-/// Angular span (in radians) for the Merge sub-menu fan on the right side (96 degrees for 2 items).
-pub const MERGE_FAN_SPAN_2_RAD: f64 = 96.0_f64 * std::f64::consts::PI / 180.0;
-
-/// Angular span (in radians) for a single-item Merge sub-menu fan on the right side (60 degrees).
-pub const MERGE_FAN_SPAN_1_RAD: f64 = 60.0_f64 * std::f64::consts::PI / 180.0;
+/// Minimum cursor movement (in logical pixels) required before a clamped wheel executes on release.
+pub const CLAMPED_RELEASE_MOVE_THRESHOLD_PX: f64 = 8.0;
 
 /// Small forgiveness margin (in radians) at the outer fan edges so fast flicks feel crisp.
 const FAN_EDGE_MARGIN_RAD: f64 = 0.22;
 
+/// Default right-click hold threshold in milliseconds.
+pub const DEFAULT_HOLD_DELAY_MS: u64 = 250;
+
+/// Default JPEG/PDF compression quality percentage.
+pub const DEFAULT_OUTPUT_QUALITY: u8 = 90;
+
+/// Clamped physical placement of the radial wheel window and its synced visual center.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ClampedWheelPlacement {
+    pub window_x: i32,
+    pub window_y: i32,
+    pub center_x: i32,
+    pub center_y: i32,
+    pub was_clamped: bool,
+}
+
+/// Clamp a `win_size × win_size` radial wheel inside a monitor's physical work area
+/// `(area_x, area_y, area_w, area_h)` while keeping `margin_px` breathing room.
+///
+/// Supports negative-coordinate secondary monitors and centers cleanly if a monitor's
+/// usable area is smaller than the wheel window.
+#[allow(clippy::too_many_arguments)]
+pub fn clamp_wheel_to_work_area(
+    cursor_x: i32,
+    cursor_y: i32,
+    win_size: i32,
+    area_x: i32,
+    area_y: i32,
+    area_w: i32,
+    area_h: i32,
+    margin_px: i32,
+) -> ClampedWheelPlacement {
+    let half = win_size / 2;
+    let ideal_x = cursor_x - half;
+    let ideal_y = cursor_y - half;
+
+    let min_x = area_x + margin_px;
+    let max_x = area_x + area_w - win_size - margin_px;
+    let window_x = if min_x > max_x {
+        area_x + (area_w - win_size) / 2
+    } else {
+        ideal_x.clamp(min_x, max_x)
+    };
+
+    let min_y = area_y + margin_px;
+    let max_y = area_y + area_h - win_size - margin_px;
+    let window_y = if min_y > max_y {
+        area_y + (area_h - win_size) / 2
+    } else {
+        ideal_y.clamp(min_y, max_y)
+    };
+
+    ClampedWheelPlacement {
+        window_x,
+        window_y,
+        center_x: window_x + half,
+        center_y: window_y + half,
+        was_clamped: window_x != ideal_x || window_y != ideal_y,
+    }
+}
+
 /// Appearance theme mode for File Wheel's achromatic Liquid Glass overlays.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub enum ThemeMode {
     #[default]
     System,
@@ -50,6 +113,103 @@ impl ThemeMode {
     }
 }
 
+/// Destination behavior for converted, resized, merged, and extracted files.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum OutputLocation {
+    #[default]
+    #[serde(alias = "subfolder")]
+    SameFolder,
+    CustomFolder,
+}
+
+impl OutputLocation {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::SameFolder => "sameFolder",
+            Self::CustomFolder => "customFolder",
+        }
+    }
+
+    pub fn from_str_lossy(value: &str) -> Self {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "customfolder" | "custom" => Self::CustomFolder,
+            _ => Self::SameFolder,
+        }
+    }
+}
+
+/// Normalize JPEG/PDF compression quality to one of the supported presets (`80`, `90`, `100`).
+pub fn normalize_output_quality(quality: u8) -> u8 {
+    if quality <= 85 {
+        80
+    } else if quality <= 94 {
+        90
+    } else {
+        100
+    }
+}
+
+/// Trim whitespace and remove any Windows `\\?\` verbatim prefix from a custom output directory path.
+pub fn sanitize_custom_dir(raw: &str) -> String {
+    let trimmed = raw.trim();
+    trimmed
+        .strip_prefix(r"\\?\")
+        .unwrap_or(trimmed)
+        .trim()
+        .to_string()
+}
+
+/// Persisted user preferences stored in `<app_config_dir>/settings.json`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct UserSettings {
+    pub theme: ThemeMode,
+    pub hold_delay_ms: u64,
+    pub output_quality: u8,
+    pub output_location: OutputLocation,
+    pub output_custom_dir: String,
+    pub recycle_originals: bool,
+}
+
+impl Default for UserSettings {
+    fn default() -> Self {
+        Self {
+            theme: ThemeMode::System,
+            hold_delay_ms: DEFAULT_HOLD_DELAY_MS,
+            output_quality: DEFAULT_OUTPUT_QUALITY,
+            output_location: OutputLocation::SameFolder,
+            output_custom_dir: String::new(),
+            recycle_originals: false,
+        }
+    }
+}
+
+impl UserSettings {
+    /// Enforce safe bounds on every persisted setting field.
+    pub fn sanitized(mut self) -> Self {
+        self.hold_delay_ms = clamp_hold_threshold_ms(self.hold_delay_ms);
+        self.output_quality = normalize_output_quality(self.output_quality);
+        self.output_custom_dir = sanitize_custom_dir(&self.output_custom_dir);
+        self
+    }
+}
+
+/// Geometry and action list for a single primary category sector on the radial wheel.
+///
+/// Angles use SVG / Windows screen space (`0` = right, `π/2` = down, `π` = left, `-π/2` = up).
+#[derive(Debug, Clone)]
+pub struct WheelCategorySlot {
+    pub category: WheelCategory,
+    pub actions: Vec<WheelAction>,
+    pub center_angle_rad: f64,
+    pub inner_start_rad: f64,
+    pub inner_end_rad: f64,
+    pub fan_span_rad: f64,
+    pub fan_clockwise: bool,
+    pub hint: &'static str,
+}
+
 /// Resolved hover state for the two-ring concentric radial wheel.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct WheelHoverState {
@@ -61,12 +221,16 @@ pub struct WheelHoverState {
 #[derive(Debug, Default)]
 pub struct AppState {
     pub paused: bool,
-    pub theme_mode: ThemeMode,
+    pub settings: UserSettings,
     pub active_files: Vec<PathBuf>,
     pub active_images: Vec<PathBuf>,
-    pub convert_actions: Vec<WheelAction>,
-    pub merge_actions: Vec<WheelAction>,
+    pub active_zips: Vec<PathBuf>,
+    pub category_slots: Vec<WheelCategorySlot>,
+    pub click_pos: Option<(i32, i32)>,
     pub origin_pos: Option<(i32, i32)>,
+    pub origin_scale: f64,
+    pub was_clamped: bool,
+    pub has_moved_since_open: bool,
     pub hover: WheelHoverState,
 }
 
@@ -78,37 +242,77 @@ impl AppState {
     pub fn clear_session(&mut self) {
         self.active_files.clear();
         self.active_images.clear();
-        self.convert_actions.clear();
-        self.merge_actions.clear();
+        self.active_zips.clear();
+        self.category_slots.clear();
+        self.click_pos = None;
         self.origin_pos = None;
+        self.origin_scale = 1.0;
+        self.was_clamped = false;
+        self.has_moved_since_open = false;
         self.hover = WheelHoverState::default();
     }
 
-    pub fn actions_for(&self, category: WheelCategory) -> &[WheelAction] {
-        match category {
-            WheelCategory::Convert => &self.convert_actions,
-            WheelCategory::Merge => &self.merge_actions,
-        }
+    pub fn slot_for(&self, category: WheelCategory) -> Option<&WheelCategorySlot> {
+        self.category_slots
+            .iter()
+            .find(|slot| slot.category == category)
     }
 }
 
-/// Resolve which main category (inner ring) and sub-item (outer side fan) are hovered
+/// Normalize signed angular difference `a - b` into `(-π, π]`.
+pub fn angle_diff(a: f64, b: f64) -> f64 {
+    let mut d = (a - b) % (2.0 * PI);
+    if d <= -PI {
+        d += 2.0 * PI;
+    } else if d > PI {
+        d -= 2.0 * PI;
+    }
+    d
+}
+
+fn resolve_sub_index(cursor_angle: f64, slot: &WheelCategorySlot) -> Option<usize> {
+    if slot.actions.is_empty() {
+        return None;
+    }
+    let delta = angle_diff(cursor_angle, slot.center_angle_rad);
+    let half_span = slot.fan_span_rad / 2.0;
+    if delta.abs() > half_span + FAN_EDGE_MARGIN_RAD {
+        return None;
+    }
+    let rel = if slot.fan_clockwise { delta } else { -delta };
+    let clamped = rel.clamp(-half_span, half_span);
+    let normalized = (clamped + half_span) / slot.fan_span_rad;
+    let idx = ((normalized * slot.actions.len() as f64).floor() as usize)
+        .min(slot.actions.len() - 1);
+    Some(idx)
+}
+
+fn nearest_slot(cursor_angle: f64, slots: &[WheelCategorySlot]) -> Option<&WheelCategorySlot> {
+    if slots.is_empty() {
+        return None;
+    }
+    if slots.len() == 1 {
+        return Some(&slots[0]);
+    }
+    slots.iter().min_by(|a, b| {
+        let da = angle_diff(cursor_angle, a.center_angle_rad).abs();
+        let db = angle_diff(cursor_angle, b.center_angle_rad).abs();
+        da.total_cmp(&db)
+    })
+}
+
+/// Resolve which main category (inner ring) and sub-item (outer fan) are hovered
 /// for logical cursor offset `(dx, dy)` from the wheel center.
 ///
-/// - `r < 54px`: Center cancel zone (`active_category = None`, `hovered_sub_index = None`).
-/// - `54px <= r < 126px`: Inner category ring — selects **Convert** (left) or **Merge** (right)
-///   so its sub-menu fans out right beside it, without selecting an executable action yet.
-/// - `r >= 126px`: Outer sub-menu ring — resolves the exact sub-item inside the active category's fan.
-pub fn resolve_two_ring_hover(
+/// Uses sticky active-category hysteresis when moving through the outer ring so
+/// sweeping diagonally toward the first/last item of an expanded fan never collapses it.
+pub fn resolve_radial_hover(
     dx: f64,
     dy: f64,
-    convert_count: usize,
-    merge_count: usize,
+    slots: &[WheelCategorySlot],
+    prev: WheelHoverState,
 ) -> WheelHoverState {
-    let has_convert = convert_count > 0;
-    let has_merge = merge_count > 0;
-
-    if !has_convert && !has_merge {
+    if slots.is_empty() {
         return WheelHoverState::default();
     }
 
@@ -117,105 +321,224 @@ pub fn resolve_two_ring_hover(
         return WheelHoverState::default();
     }
 
-    let active_category = match (has_convert, has_merge) {
-        (true, true) => {
-            if dx < 0.0 {
-                WheelCategory::Convert
-            } else {
-                WheelCategory::Merge
-            }
-        }
-        (true, false) => WheelCategory::Convert,
-        (false, true) => WheelCategory::Merge,
-        (false, false) => return WheelHoverState::default(),
-    };
+    let cursor_angle = dy.atan2(dx);
 
     if dist < WHEEL_OUTER_RING_START_PX {
+        let Some(slot) = nearest_slot(cursor_angle, slots) else {
+            return WheelHoverState::default();
+        };
         return WheelHoverState {
-            active_category: Some(active_category),
+            active_category: Some(slot.category),
             hovered_sub_index: None,
         };
     }
 
-    let (count, rel_angle, span) = match active_category {
-        WheelCategory::Convert => {
-            // Left half: atan2(dy, -dx) runs smoothly from negative (top-left) through 0 (left) to positive (bottom-left).
-            (convert_count, dy.atan2(-dx), CONVERT_FAN_SPAN_RAD)
+    // Sticky Active Category Hysteresis: if already expanded in the outer ring,
+    // keep that category locked while the cursor stays inside its expanded fan arc.
+    if let Some(prev_cat) = prev.active_category {
+        if let Some(sticky_slot) = slots.iter().find(|s| s.category == prev_cat) {
+            let delta = angle_diff(cursor_angle, sticky_slot.center_angle_rad);
+            if delta.abs() <= sticky_slot.fan_span_rad / 2.0 + FAN_EDGE_MARGIN_RAD {
+                return WheelHoverState {
+                    active_category: Some(sticky_slot.category),
+                    hovered_sub_index: resolve_sub_index(cursor_angle, sticky_slot),
+                };
+            }
         }
-        WheelCategory::Merge => {
-            // Right half: atan2(dy, dx) runs smoothly from negative (top-right) through 0 (right) to positive (bottom-right).
-            let span = if merge_count <= 1 {
-                MERGE_FAN_SPAN_1_RAD
-            } else {
-                MERGE_FAN_SPAN_2_RAD
-            };
-            (merge_count, dy.atan2(dx), span)
-        }
+    }
+
+    let Some(slot) = nearest_slot(cursor_angle, slots) else {
+        return WheelHoverState::default();
     };
-
-    let half_span = span / 2.0;
-    if rel_angle.abs() > half_span + FAN_EDGE_MARGIN_RAD {
-        return WheelHoverState {
-            active_category: Some(active_category),
-            hovered_sub_index: None,
-        };
-    }
-
-    let clamped = rel_angle.clamp(-half_span, half_span);
-    let normalized = (clamped + half_span) / span; // 0.0 (top) .. 1.0 (bottom)
-    let idx = ((normalized * count as f64).floor() as usize).min(count - 1);
-
     WheelHoverState {
-        active_category: Some(active_category),
-        hovered_sub_index: Some(idx),
+        active_category: Some(slot.category),
+        hovered_sub_index: resolve_sub_index(cursor_angle, slot),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use fw_converter::{ImageFormat, ResizePreset};
+
+    fn three_category_slots() -> Vec<WheelCategorySlot> {
+        let deg = PI / 180.0;
+        vec![
+            WheelCategorySlot {
+                category: WheelCategory::Resize,
+                actions: vec![
+                    WheelAction::Resize(ResizePreset::Half),
+                    WheelAction::Resize(ResizePreset::Max1920),
+                    WheelAction::Resize(ResizePreset::Max1080),
+                ],
+                center_angle_rad: -PI / 2.0,
+                inner_start_rad: -5.0 * PI / 6.0,
+                inner_end_rad: -PI / 6.0,
+                fan_span_rad: 120.0 * deg,
+                fan_clockwise: true,
+                hint: "Slide up",
+            },
+            WheelCategorySlot {
+                category: WheelCategory::Convert,
+                actions: vec![
+                    WheelAction::Convert(ImageFormat::Jpg),
+                    WheelAction::Convert(ImageFormat::Webp),
+                    WheelAction::Convert(ImageFormat::Pdf),
+                    WheelAction::Convert(ImageFormat::Ico),
+                    WheelAction::Convert(ImageFormat::Bmp),
+                ],
+                center_angle_rad: 5.0 * PI / 6.0,
+                inner_start_rad: PI / 2.0,
+                inner_end_rad: 7.0 * PI / 6.0,
+                fan_span_rad: 156.0 * deg,
+                fan_clockwise: false,
+                hint: "Slide left",
+            },
+            WheelCategorySlot {
+                category: WheelCategory::Merge,
+                actions: vec![WheelAction::MergePdf, WheelAction::MergeZip],
+                center_angle_rad: PI / 6.0,
+                inner_start_rad: -PI / 6.0,
+                inner_end_rad: PI / 2.0,
+                fan_span_rad: 104.0 * deg,
+                fan_clockwise: true,
+                hint: "Slide right",
+            },
+        ]
+    }
+
+    fn two_category_zip_slots() -> Vec<WheelCategorySlot> {
+        let deg = PI / 180.0;
+        vec![
+            WheelCategorySlot {
+                category: WheelCategory::Extract,
+                actions: vec![WheelAction::ExtractToFolder, WheelAction::ExtractHere],
+                center_angle_rad: PI,
+                inner_start_rad: PI / 2.0,
+                inner_end_rad: 3.0 * PI / 2.0,
+                fan_span_rad: 104.0 * deg,
+                fan_clockwise: false,
+                hint: "Slide left",
+            },
+            WheelCategorySlot {
+                category: WheelCategory::Merge,
+                actions: vec![WheelAction::MergeZip],
+                center_angle_rad: 0.0,
+                inner_start_rad: -PI / 2.0,
+                inner_end_rad: PI / 2.0,
+                fan_span_rad: 84.0 * deg,
+                fan_clockwise: true,
+                hint: "Slide right",
+            },
+        ]
+    }
+
+    fn single_extract_slot() -> Vec<WheelCategorySlot> {
+        let deg = PI / 180.0;
+        vec![WheelCategorySlot {
+            category: WheelCategory::Extract,
+            actions: vec![WheelAction::ExtractToFolder, WheelAction::ExtractHere],
+            center_angle_rad: 0.0,
+            inner_start_rad: -PI / 2.0 + 0.06,
+            inner_end_rad: 1.5 * PI - 0.06,
+            fan_span_rad: 104.0 * deg,
+            fan_clockwise: true,
+            hint: "Slide right",
+        }]
+    }
 
     #[test]
     fn center_deadzone_cancels_cleanly() {
-        let hit = resolve_two_ring_hover(10.0, -15.0, 5, 2);
+        let slots = three_category_slots();
+        let hit = resolve_radial_hover(10.0, -15.0, &slots, WheelHoverState::default());
         assert_eq!(hit, WheelHoverState::default());
     }
 
     #[test]
-    fn inner_ring_expands_category_without_selecting_action() {
-        let left = resolve_two_ring_hover(-90.0, 0.0, 5, 2);
+    fn three_category_inner_ring_selects_resize_convert_and_merge() {
+        let slots = three_category_slots();
+        let top = resolve_radial_hover(0.0, -90.0, &slots, WheelHoverState::default());
+        assert_eq!(top.active_category, Some(WheelCategory::Resize));
+        assert_eq!(top.hovered_sub_index, None);
+
+        let left = resolve_radial_hover(-90.0, 20.0, &slots, WheelHoverState::default());
         assert_eq!(left.active_category, Some(WheelCategory::Convert));
         assert_eq!(left.hovered_sub_index, None);
 
-        let right = resolve_two_ring_hover(90.0, 0.0, 5, 2);
+        let right = resolve_radial_hover(90.0, 20.0, &slots, WheelHoverState::default());
         assert_eq!(right.active_category, Some(WheelCategory::Merge));
         assert_eq!(right.hovered_sub_index, None);
     }
 
     #[test]
-    fn outer_left_ring_selects_convert_items_top_to_bottom() {
-        let mid = resolve_two_ring_hover(-180.0, 0.0, 5, 2);
-        assert_eq!(mid.active_category, Some(WheelCategory::Convert));
-        assert_eq!(mid.hovered_sub_index, Some(2));
+    fn three_category_outer_fans_resolve_resize_and_merge_items() {
+        let slots = three_category_slots();
 
-        let top = resolve_two_ring_hover(-100.0, -160.0, 5, 2);
-        assert_eq!(top.active_category, Some(WheelCategory::Convert));
-        assert_eq!(top.hovered_sub_index, Some(0));
+        // Top Resize fan: left = 50%, center = 1920 px, right = 1080 px
+        let resize_prev = WheelHoverState {
+            active_category: Some(WheelCategory::Resize),
+            hovered_sub_index: None,
+        };
+        let r_left = resolve_radial_hover(-110.0, -150.0, &slots, resize_prev);
+        assert_eq!(r_left.active_category, Some(WheelCategory::Resize));
+        assert_eq!(r_left.hovered_sub_index, Some(0));
 
-        let bottom = resolve_two_ring_hover(-100.0, 160.0, 5, 2);
-        assert_eq!(bottom.active_category, Some(WheelCategory::Convert));
-        assert_eq!(bottom.hovered_sub_index, Some(4));
+        let r_mid = resolve_radial_hover(0.0, -180.0, &slots, resize_prev);
+        assert_eq!(r_mid.hovered_sub_index, Some(1));
+
+        let r_right = resolve_radial_hover(110.0, -150.0, &slots, resize_prev);
+        assert_eq!(r_right.hovered_sub_index, Some(2));
+
+        // Lower-right Merge fan: upper = Merge PDF, lower = Merge ZIP
+        let merge_prev = WheelHoverState {
+            active_category: Some(WheelCategory::Merge),
+            hovered_sub_index: None,
+        };
+        let m_pdf = resolve_radial_hover(180.0, 10.0, &slots, merge_prev);
+        assert_eq!(m_pdf.active_category, Some(WheelCategory::Merge));
+        assert_eq!(m_pdf.hovered_sub_index, Some(0));
+
+        let m_zip = resolve_radial_hover(80.0, 165.0, &slots, merge_prev);
+        assert_eq!(m_zip.active_category, Some(WheelCategory::Merge));
+        assert_eq!(m_zip.hovered_sub_index, Some(1));
     }
 
     #[test]
-    fn outer_right_ring_selects_merge_pdf_and_merge_zip() {
-        let pdf = resolve_two_ring_hover(170.0, -50.0, 5, 2);
-        assert_eq!(pdf.active_category, Some(WheelCategory::Merge));
-        assert_eq!(pdf.hovered_sub_index, Some(0));
+    fn sticky_hysteresis_keeps_convert_locked_during_diagonal_sweep() {
+        let slots = three_category_slots();
+        let convert_active = WheelHoverState {
+            active_category: Some(WheelCategory::Convert),
+            hovered_sub_index: Some(1),
+        };
+        // 220° lies inside Resize's inner sector (210°..330°), but stays inside Convert's
+        // expanded outer fan (72°..228°). Sticky hysteresis must keep Convert locked on index 0.
+        let angle = 220.0_f64 * PI / 180.0;
+        let hit = resolve_radial_hover(180.0 * angle.cos(), 180.0 * angle.sin(), &slots, convert_active);
+        assert_eq!(hit.active_category, Some(WheelCategory::Convert));
+        assert_eq!(hit.hovered_sub_index, Some(0));
+    }
 
-        let zip = resolve_two_ring_hover(170.0, 50.0, 5, 2);
-        assert_eq!(zip.active_category, Some(WheelCategory::Merge));
-        assert_eq!(zip.hovered_sub_index, Some(1));
+    #[test]
+    fn two_category_and_single_extract_wheels_work() {
+        let zip2 = two_category_zip_slots();
+        let ex_prev = WheelHoverState {
+            active_category: Some(WheelCategory::Extract),
+            hovered_sub_index: None,
+        };
+        let to_folder = resolve_radial_hover(-170.0, -50.0, &zip2, ex_prev);
+        assert_eq!(to_folder.active_category, Some(WheelCategory::Extract));
+        assert_eq!(to_folder.hovered_sub_index, Some(0));
+
+        let here = resolve_radial_hover(-170.0, 50.0, &zip2, ex_prev);
+        assert_eq!(here.hovered_sub_index, Some(1));
+
+        let single = single_extract_slot();
+        let inner = resolve_radial_hover(-80.0, 0.0, &single, WheelHoverState::default());
+        assert_eq!(inner.active_category, Some(WheelCategory::Extract));
+        assert_eq!(inner.hovered_sub_index, None);
+
+        let outer_top = resolve_radial_hover(170.0, -50.0, &single, inner);
+        assert_eq!(outer_top.hovered_sub_index, Some(0));
     }
 
     #[test]
@@ -224,5 +547,72 @@ mod tests {
         assert_eq!(ThemeMode::from_str_lossy(" LIGHT \n"), ThemeMode::Light);
         assert_eq!(ThemeMode::from_str_lossy("system"), ThemeMode::System);
         assert_eq!(ThemeMode::from_str_lossy("unknown"), ThemeMode::System);
+    }
+
+    #[test]
+    fn clamp_wheel_keeps_interior_cursor_unclamped() {
+        let p = clamp_wheel_to_work_area(960, 520, 520, 0, 0, 1920, 1040, 8);
+        assert!(!p.was_clamped);
+        assert_eq!((p.window_x, p.window_y), (700, 260));
+        assert_eq!((p.center_x, p.center_y), (960, 520));
+    }
+
+    #[test]
+    fn clamp_wheel_clamps_all_four_edges_with_margin() {
+        let top_left = clamp_wheel_to_work_area(20, 15, 520, 0, 0, 1920, 1040, 8);
+        assert!(top_left.was_clamped);
+        assert_eq!((top_left.window_x, top_left.window_y), (8, 8));
+        assert_eq!((top_left.center_x, top_left.center_y), (268, 268));
+
+        let bottom_right = clamp_wheel_to_work_area(1910, 1035, 520, 0, 0, 1920, 1040, 8);
+        assert!(bottom_right.was_clamped);
+        assert_eq!((bottom_right.window_x, bottom_right.window_y), (1392, 512));
+        assert_eq!((bottom_right.center_x, bottom_right.center_y), (1652, 772));
+    }
+
+    #[test]
+    fn clamp_wheel_handles_negative_secondary_monitor_and_small_screen() {
+        let neg = clamp_wheel_to_work_area(-1910, 500, 520, -1920, 0, 1920, 1040, 8);
+        assert!(neg.was_clamped);
+        assert_eq!(neg.window_x, -1912);
+        assert_eq!(neg.center_x, -1652);
+
+        let small = clamp_wheel_to_work_area(50, 50, 520, 0, 0, 400, 300, 8);
+        assert!(small.was_clamped);
+        assert_eq!((small.window_x, small.window_y), (-60, -110));
+        assert_eq!((small.center_x, small.center_y), (200, 150));
+    }
+
+    #[test]
+    fn user_settings_sanitizes_and_round_trips_partial_json() {
+        assert_eq!(normalize_output_quality(10), 80);
+        assert_eq!(normalize_output_quality(80), 80);
+        assert_eq!(normalize_output_quality(90), 90);
+        assert_eq!(normalize_output_quality(95), 100);
+        assert_eq!(normalize_output_quality(100), 100);
+        assert_eq!(
+            OutputLocation::from_str_lossy("customFolder"),
+            OutputLocation::CustomFolder
+        );
+        assert_eq!(
+            OutputLocation::from_str_lossy("subfolder"),
+            OutputLocation::SameFolder
+        );
+        assert_eq!(
+            sanitize_custom_dir(r" \\?\D:\Exports\File Wheel "),
+            r"D:\Exports\File Wheel"
+        );
+
+        let parsed: UserSettings = serde_json::from_str(
+            r#"{"holdDelayMs": 999, "outputQuality": 82, "outputLocation": "subfolder", "outputSubfolder": "../Out/", "outputCustomDir": "\\\\?\\D:\\Exports"}"#,
+        )
+        .unwrap();
+        let clean = parsed.sanitized();
+        assert_eq!(clean.theme, ThemeMode::System);
+        assert_eq!(clean.hold_delay_ms, 500);
+        assert_eq!(clean.output_quality, 80);
+        assert_eq!(clean.output_location, OutputLocation::SameFolder);
+        assert_eq!(clean.output_custom_dir, r"D:\Exports");
+        assert!(!clean.recycle_originals);
     }
 }

@@ -14,7 +14,8 @@ file-wheel/
 │       └── project-maintenance.md     # Rules requiring CHANGELOG.md & PROJECT_STRUCTURE.md updates
 ├── .github/
 │   └── workflows/
-│       └── release.yml                # GitHub Actions: builds NSIS .exe, signs .sig, generates latest.json & publishes Release
+│       ├── ci.yml                     # GitHub Actions: runs cargo test, clippy (-D warnings), and JS syntax checks on main
+│       └── release.yml                # GitHub Actions: tests, builds NSIS .exe, signs .sig, generates latest.json & publishes Release
 ├── .impeccable/
 │   └── design.json                    # Impeccable design system sidecar (tonal ramps, shadows, motion, HTML/CSS previews)
 ├── .gitignore                         # Ignores build artifacts, local dist/ outputs, .exe/.sig installers, and temp files
@@ -25,38 +26,48 @@ file-wheel/
 ├── DESIGN.md                          # Liquid Glass UI design system specification and tokens
 ├── PROJECT_STRUCTURE.md               # This project structure reference
 ├── README.md                          # Overview, installation, usage, and build instructions
-└── crates/                            # All workspace crates
-    ├── fw-converter/                  # Pure Rust library: offline image conversion & file merging (no Windows/Tauri dependency)
+├── docs/
+│   └── images/
+│       ├── settings-preview.png       # README preview of the solid monochrome Settings window
+│       └── wheel-preview.png          # README preview of the 3-category Liquid Glass radial wheel
+├── crates/                            # All workspace crates
+    ├── fw-converter/                  # Pure Rust library: offline image conversion, resizing, merging & ZIP extraction (no Windows/Tauri dependency)
     │   ├── Cargo.toml                 # Crate manifest (pure-Rust `image` v0.25, `flate2`, `crc32fast`)
     │   ├── src/
-    │   │   ├── lib.rs                 # Public API re-exports (`convert_file`, `convert_batch`, `merge_to_pdf`, `merge_to_zip`, `ImageFormat`)
+    │   │   ├── lib.rs                 # Public API re-exports (`convert_*`, `resize_file_with_options`, `merge_*`, `extract_zip_with_options`, `ConvertOptions`, `ImageFormat`, `ResizePreset`, `ExtractMode`)
     │   │   ├── error.rs               # `ConvertError` enum
     │   │   ├── imaging.rs             # Shared image decoding and RGBA-to-RGB8 white-background flattening helpers
-    │   │   ├── naming.rs              # Non-colliding output filenames (`_1`, `_2`, `_merged`)
+    │   │   ├── naming.rs              # Non-colliding output filenames (`_1`, `_2`, `_merged`, suffixes), unique folders & optional subfolder creation
     │   │   ├── convert/               # Single/batch format conversion category
-    │   │   │   ├── mod.rs             # `convert_file` and `convert_batch` orchestration
+    │   │   │   ├── mod.rs             # `ConvertOptions`, `convert_file*`, and `convert_batch*` orchestration
     │   │   │   ├── format.rs          # `ImageFormat`, source detection, and source-extension hiding
-    │   │   │   └── raster.rs          # Raster conversion (`PNG`, `JPG`, `WEBP`, `ICO`, `BMP`)
-    │   │   └── merge/                 # Multi-file merge & archive category
-    │   │       ├── mod.rs             # `merge_to_pdf` and `merge_to_zip` orchestration
-    │   │       ├── pdf.rs             # Single-page & multi-page PDF 1.4 image writer
-    │   │       └── zip.rs             # Pure-Rust PKZIP 2.0 archiver with DEFLATE compression & UTF-8 filenames
+    │   │   │   └── raster.rs          # Raster encoding & conversion (`PNG`, `JPG` quality, `WEBP` lossless, `ICO`, `BMP`)
+    │   │   ├── extract/               # Safe pure-Rust ZIP archive extraction category
+    │   │   │   └── mod.rs             # Central Directory reader (`STORE`/`DEFLATE`), CRC-32 check, Zip-Slip guard & 2 GiB cap
+    │   │   ├── merge/                 # Multi-file merge & archive category
+    │   │   │   ├── mod.rs             # `merge_to_pdf*` and `merge_to_zip*` orchestration
+    │   │   │   ├── pdf.rs             # Single-page & multi-page PDF 1.4 image writer with configurable JPEG quality
+    │   │   │   └── zip.rs             # Pure-Rust PKZIP 2.0 archiver with DEFLATE compression & UTF-8 filenames
+    │   │   └── resize/                # Quick image downscaling category
+    │   │       └── mod.rs             # `ResizePreset` (`50%`, `1920 px`, `1080 px`) with Lanczos3 & no-upscale guard
     │   └── tests/
-    │       └── converter_tests.rs     # Integration tests covering all formats, multi-page PDF, ZIP merge, and collision naming
-    ├── fw-win32/                      # Windows API library: hooks, Explorer/Desktop Shell COM & startup registry
+    │       └── converter_tests.rs     # Integration tests covering formats, quality, resize, PDF, ZIP, extract security & collision naming
+    ├── fw-win32/                      # Windows API library: hooks, Explorer/Desktop Shell COM, single-instance, Recycle Bin & startup registry
     │   ├── Cargo.toml                 # Crate manifest (`windows` v0.58)
     │   └── src/
     │       ├── lib.rs                 # Public API of `fw-win32`
     │       ├── error.rs               # `Win32Error` enum
-    │       ├── hook.rs                # `WH_MOUSE_LL` (250 ms right-click hold) & `WH_KEYBOARD_LL` (`Esc` cancel)
+    │       ├── hook.rs                # `WH_MOUSE_LL` (live adjustable hold delay) & `WH_KEYBOARD_LL` (`Esc` cancel)
+    │       ├── recycle.rs             # Moves files silently to the Windows Recycle Bin (`SHFileOperationW` + `FOF_ALLOWUNDO`)
     │       ├── shell.rs               # Reads selected files from File Explorer (incl. Win11 tabs) & Desktop via COM
+    │       ├── single_instance.rs     # Session-scoped Win32 Named Mutex & activation event preventing duplicate tray icons
     │       └── startup.rs             # Reads/toggles Windows auto-start (`HKCU\...\Run` + `StartupApproved\Run`)
     └── fw-app/                        # Tauri v2 desktop app: Overlay Window, Toast, System Tray & NSIS Installer
         ├── build.rs                   # Tauri build script (`tauri_build::build()`)
         ├── Cargo.toml                 # App manifest (`fw-converter`, `fw-win32`, `tauri` v2, dialog, process, updater)
-        ├── tauri.conf.json            # Tauri v2 windows (`wheel`, `toast`), NSIS `.exe` bundle, and updater config
+        ├── tauri.conf.json            # Tauri v2 windows (`wheel`, `toast`, `settings`), NSIS `.exe` bundle, and updater config
         ├── capabilities/
-        │   └── default.json           # WebView capabilities for `wheel` and `toast` (`core`, `dialog`, `process`, `updater`)
+        │   └── default.json           # WebView capabilities for `wheel`, `toast`, and `settings` (`core`, `dialog`, `process`, `updater`)
         ├── icons/                     # Application, installer, and tray icon assets
         │   ├── app/                   # App & taskbar icons (`icon.ico`, `icon.png`, `32x32`..`128x128@2x.png`, `source-icon.png`)
         │   ├── installer/             # Windows NSIS installer branding bitmaps (`nsis-header.bmp`, `nsis-sidebar.bmp`)
@@ -65,19 +76,19 @@ file-wheel/
         │       └── light/             # Light theme icons (`pause.png`, `resume.png`, `settings.png`, `theme.png`, `update.png`, `quit.png`)
         ├── src/
         │   ├── main.rs                # Binary entry point (hides console in Release builds and calls `fw_app::run()`)
-        │   ├── lib.rs                 # App setup: plugins, tray, overlay/toast/settings windows, hook listener & batch conversion
-        │   ├── commands.rs            # Target calculation, IPC DTOs, theme/settings/startup commands, and `hide_toast`
-        │   ├── state.rs               # Shared runtime state (`AppState`, `ThemeMode`) and two-ring hit resolution
+        │   ├── lib.rs                 # App setup: single-instance guard, `settings.json` persistence, clamped wheel overlay & Recycle Bin flow
+        │   ├── commands.rs            # Target calculation, IPC DTOs, `get_settings`/`update_settings`, folder picker/open, `reveal_in_explorer`, and `hide_toast`
+        │   ├── state.rs               # Shared state (`AppState`, `UserSettings`, `ThemeMode`, `OutputLocation`), edge clamping & hit resolution
         │   └── tray.rs                # System Tray menu (`Pause / Resume`, `Settings`, `Theme: System/Dark/Light`, `Check for Updates`, `Quit`)
         └── ui/                        # WebView frontend (HTML / CSS / local SVG icons / vanilla ES modules)
             ├── index.html             # Radial wheel overlay page (`wheel` window) with Liquid Glass SVG defs
-            ├── settings.html          # Solid monochrome Settings window (`Start with Windows` & `Theme`)
+            ├── settings.html          # Solid monochrome 2-tab Settings window (`General` & `Output`)
             ├── toast.html             # Bottom-right Toast notification page (`toast` window)
             ├── components/            # UI components and offline monochrome icon registry
             │   ├── icons.js           # Offline monochrome SVG icons (aligned with thesvg.org, inheriting `currentColor`)
             │   ├── radial-wheel.js    # Two-ring SVG wheel renderer (primary categories + expandable side sub-menus)
-            │   ├── settings.js        # Settings window controller (Windows startup toggle, theme switcher, drag/close)
-            │   └── toast.js           # Toast notification controller with auto-hide lifecycle
+            │   ├── settings.js        # Settings controller (tabs, startup, hold delay, theme, quality, custom folder, Recycle Bin & reset)
+            │   └── toast.js           # Clickable Toast notification controller with hover-to-pause & File Explorer reveal
             ├── styles/
             │   └── theme.css          # Achromatic Liquid Glass theme tokens (`System`, `Dark`, `Light`) and transitions
             └── utils/
@@ -100,7 +111,9 @@ file-wheel/
 | :--- | :--- |
 | `.agents/rules/documentation-style.md` | Writing style rules for `README.md`, `CHANGELOG.md`, and GitHub Release notes |
 | `.agents/rules/project-maintenance.md` | Maintenance rules keeping `CHANGELOG.md` and `PROJECT_STRUCTURE.md` accurate on every update |
-| `.github/workflows/release.yml` | Automated Windows release pipeline triggered on `v*` tags (builds `.exe`, signs `.sig`, generates `latest.json`, and publishes to GitHub Releases) |
+| `.github/workflows/ci.yml` | Automated CI running `cargo test --workspace`, `cargo clippy -- -D warnings`, and JS syntax checks on `main` |
+| `.github/workflows/release.yml` | Automated Windows release pipeline triggered on `v*` tags (tests workspace, builds `.exe`, signs `.sig`, generates `latest.json`, and publishes to GitHub Releases) |
+| `docs/images/` | Preview screenshots embedded in `README.md` (`wheel-preview.png`, `settings-preview.png`) |
 | `.impeccable/design.json` | Machine-readable Liquid Glass UI extensions (OKLCH tonal ramps, shadows, motion tokens, component previews) paired with `DESIGN.md` |
 | `.gitignore` | Excludes build artifacts and local test outputs (`/target/`, `/dist/`, `*.exe`, `*.sig`, `latest.json`, etc.) |
 | `build-local.bat` | Windows batch script to locally build a portable `.exe`, unsigned NSIS installer into `dist/`, or run `tauri dev` for testing |

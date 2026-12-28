@@ -1,9 +1,4 @@
 const PI = Math.PI;
-const HALF_PI = Math.PI / 2;
-
-export const CONVERT_FAN_SPAN_RAD = (168 * PI) / 180;
-export const MERGE_FAN_SPAN_2_RAD = (96 * PI) / 180;
-export const MERGE_FAN_SPAN_1_RAD = (60 * PI) / 180;
 
 export function polarToCartesian(cx, cy, radius, angleRad) {
   return {
@@ -32,64 +27,52 @@ export function describeAnnularSector(cx, cy, innerR, outerR, startAngle, endAng
 }
 
 /**
- * Angles for a main category slice on the inner ring ("left" = Convert, "right" = Merge).
+ * Compute padded inner category arc angles directly from Rust-provided radians.
  */
-export function getInnerCategoryAngles(side, singleCategory = false, padRad = 0.08) {
+export function getInnerCategoryArc(innerStartRad, innerEndRad, centerAngleRad, singleCategory = false, padRad = 0.08) {
   if (singleCategory) {
-    // Full inner ring with a small visual seam at top when only one category is available
     return {
-      start: -HALF_PI + 0.06,
-      end: PI + HALF_PI - 0.06,
-      mid: side === "left" ? PI : 0,
+      start: innerStartRad,
+      end: innerEndRad,
+      mid: centerAngleRad,
     };
   }
-
-  if (side === "left") {
-    return {
-      start: HALF_PI + padRad / 2,
-      end: PI + HALF_PI - padRad / 2,
-      mid: PI,
-    };
-  }
-
   return {
-    start: -HALF_PI + padRad / 2,
-    end: HALF_PI - padRad / 2,
-    mid: 0,
+    start: innerStartRad + padRad / 2,
+    end: innerEndRad - padRad / 2,
+    mid: centerAngleRad,
   };
 }
 
 /**
  * Angles for sub-item `index` out of `count` fanned beside its parent category.
- * Matches Rust `resolve_two_ring_hover` top-to-bottom ordering identically.
+ * Matches Rust `resolve_radial_hover` identically.
  */
-export function getSideSubSliceAngles(side, index, count, padRad = 0.04) {
-  const span =
-    side === "left"
-      ? CONVERT_FAN_SPAN_RAD
-      : count <= 1
-        ? MERGE_FAN_SPAN_1_RAD
-        : MERGE_FAN_SPAN_2_RAD;
-
-  const halfSpan = span / 2;
-  const step = span / Math.max(count, 1);
+export function getCategorySubSliceAngles(
+  centerAngleRad,
+  fanSpanRad,
+  fanClockwise,
+  index,
+  count,
+  padRad = 0.036
+) {
+  const halfSpan = fanSpanRad / 2;
+  const step = fanSpanRad / Math.max(count, 1);
   const relStart = -halfSpan + index * step + padRad / 2;
   const relEnd = -halfSpan + (index + 1) * step - padRad / 2;
   const relMid = (relStart + relEnd) / 2;
 
-  if (side === "left") {
-    // Standard SVG angle = PI - rel (so rel < 0 is upper-left, rel > 0 is lower-left)
+  if (fanClockwise) {
     return {
-      start: PI - relEnd,
-      end: PI - relStart,
-      mid: PI - relMid,
+      start: centerAngleRad + relStart,
+      end: centerAngleRad + relEnd,
+      mid: centerAngleRad + relMid,
     };
   }
 
-  // Right side: standard SVG angle = rel (rel < 0 is upper-right, rel > 0 is lower-right)
   return {
-    start: relStart,
-    end: relEnd,
-    mid: relMid,
+    start: centerAngleRad - relEnd,
+    end: centerAngleRad - relStart,
+    mid: centerAngleRad - relMid,
   };
 }

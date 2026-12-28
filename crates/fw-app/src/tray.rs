@@ -156,7 +156,7 @@ pub fn sync_tray_for_theme_change<R: Runtime>(app: &AppHandle<R>, mode: ThemeMod
 pub fn sync_tray_icons_for_os_theme<R: Runtime>(app: &AppHandle<R>, os_theme: Theme) {
     let snapshot = app
         .try_state::<std::sync::Mutex<AppState>>()
-        .and_then(|s| s.lock().ok().map(|g| (g.theme_mode, g.paused)));
+        .and_then(|s| s.lock().ok().map(|g| (g.settings.theme, g.paused)));
 
     let Some((ThemeMode::System, paused)) = snapshot else {
         return;
@@ -172,7 +172,7 @@ pub fn sync_tray_icons_for_os_theme<R: Runtime>(app: &AppHandle<R>, os_theme: Th
 pub fn setup_tray<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
     let (initial_theme, initial_paused) = app
         .try_state::<std::sync::Mutex<AppState>>()
-        .and_then(|s| s.lock().ok().map(|g| (g.theme_mode, g.paused)))
+        .and_then(|s| s.lock().ok().map(|g| (g.settings.theme, g.paused)))
         .unwrap_or((ThemeMode::System, false));
 
     let initial_is_dark = resolve_tray_is_dark(initial_theme, detect_os_theme(app));
@@ -293,7 +293,7 @@ pub fn setup_tray<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
                         .and_then(|state| {
                             state.lock().ok().map(|mut guard| {
                                 guard.paused = !guard.paused;
-                                (guard.paused, guard.theme_mode)
+                                (guard.paused, guard.settings.theme)
                             })
                         });
 
@@ -323,7 +323,7 @@ pub fn setup_tray<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
 
                     if let Some(state) = app.try_state::<std::sync::Mutex<AppState>>() {
                         if let Ok(mut guard) = state.lock() {
-                            guard.theme_mode = mode;
+                            guard.settings.theme = mode;
                         }
                     }
 

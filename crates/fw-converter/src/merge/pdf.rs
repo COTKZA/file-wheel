@@ -18,20 +18,39 @@ struct EncodedPdfPage {
     jpeg_bytes: Vec<u8>,
 }
 
-/// Wrap a single input image into a one-page PDF 1.4 document.
+/// Wrap a single input image into a one-page PDF 1.4 document with default quality (`90`).
 pub fn convert_to_pdf(input: &Path, output: &Path) -> Result<(), ConvertError> {
-    merge_images_to_pdf(&[input.to_path_buf()], output)
+    convert_to_pdf_with_quality(input, output, 90)
 }
 
-/// Stitch one or more images sequentially into a single multi-page PDF 1.4 document.
+/// Wrap a single input image into a one-page PDF 1.4 document with configurable JPEG quality (`50..=100`).
+pub fn convert_to_pdf_with_quality(
+    input: &Path,
+    output: &Path,
+    quality: u8,
+) -> Result<(), ConvertError> {
+    merge_images_to_pdf_with_quality(&[input.to_path_buf()], output, quality)
+}
+
+/// Stitch one or more images sequentially into a single multi-page PDF 1.4 document with default quality (`90`).
 pub fn merge_images_to_pdf(inputs: &[PathBuf], output: &Path) -> Result<(), ConvertError> {
+    merge_images_to_pdf_with_quality(inputs, output, 90)
+}
+
+/// Stitch one or more images sequentially into a single multi-page PDF 1.4 document with configurable JPEG quality (`50..=100`).
+pub fn merge_images_to_pdf_with_quality(
+    inputs: &[PathBuf],
+    output: &Path,
+    quality: u8,
+) -> Result<(), ConvertError> {
     if inputs.is_empty() {
         return Err(ConvertError::EmptyInput);
     }
 
+    let q = quality.clamp(50, 100);
     let mut pages = Vec::with_capacity(inputs.len());
     for input in inputs {
-        pages.push(encode_page(input)?);
+        pages.push(encode_page(input, q)?);
     }
 
     let pdf_bytes = build_multi_image_pdf(&pages);
@@ -42,7 +61,7 @@ pub fn merge_images_to_pdf(inputs: &[PathBuf], output: &Path) -> Result<(), Conv
     Ok(())
 }
 
-fn encode_page(input: &Path) -> Result<EncodedPdfPage, ConvertError> {
+fn encode_page(input: &Path, quality: u8) -> Result<EncodedPdfPage, ConvertError> {
     let img = decode_image(input)?;
     let rgb = flatten_to_rgb8(&img);
     let (width_px, height_px) = rgb.dimensions();
@@ -53,7 +72,7 @@ fn encode_page(input: &Path) -> Result<EncodedPdfPage, ConvertError> {
 
     let mut jpeg_bytes = Vec::new();
     {
-        let mut encoder = JpegEncoder::new_with_quality(&mut jpeg_bytes, 92);
+        let mut encoder = JpegEncoder::new_with_quality(&mut jpeg_bytes, quality);
         encoder
             .encode_image(&rgb)
             .map_err(|e| ConvertError::Encode(e.to_string()))?;

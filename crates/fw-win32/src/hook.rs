@@ -1,5 +1,16 @@
 use crate::Win32Error;
 
+/// Minimum configurable right-click hold threshold in milliseconds.
+pub const MIN_HOLD_THRESHOLD_MS: u64 = 150;
+
+/// Maximum configurable right-click hold threshold in milliseconds.
+pub const MAX_HOLD_THRESHOLD_MS: u64 = 500;
+
+/// Clamp a right-click hold duration into `[MIN_HOLD_THRESHOLD_MS, MAX_HOLD_THRESHOLD_MS]`.
+pub fn clamp_hold_threshold_ms(ms: u64) -> u64 {
+    ms.clamp(MIN_HOLD_THRESHOLD_MS, MAX_HOLD_THRESHOLD_MS)
+}
+
 /// Configuration for right-click hold detection.
 #[derive(Debug, Clone, Copy)]
 pub struct HookConfig {
@@ -63,7 +74,17 @@ mod imp {
     static PRESS_X: AtomicI32 = AtomicI32::new(0);
     static PRESS_Y: AtomicI32 = AtomicI32::new(0);
     static DRAG_THRESHOLD_PX: AtomicI32 = AtomicI32::new(14);
+    static HOLD_THRESHOLD_MS: AtomicU64 = AtomicU64::new(250);
     static HOOK_TX: OnceLock<Sender<RawHookMsg>> = OnceLock::new();
+
+    pub fn set_hold_threshold_ms(ms: u64) {
+        HOLD_THRESHOLD_MS.store(super::clamp_hold_threshold_ms(ms), Ordering::Relaxed);
+    }
+
+    #[cfg(test)]
+    pub fn get_hold_threshold_ms() -> u64 {
+        HOLD_THRESHOLD_MS.load(Ordering::Relaxed)
+    }
 
     unsafe extern "system" fn mouse_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
         if code >= 0 {
@@ -171,6 +192,10 @@ mod imp {
         F: Fn(MouseWheelEvent) + Send + Sync + 'static,
     {
         DRAG_THRESHOLD_PX.store(config.drag_cancel_distance_px.max(4), Ordering::Relaxed);
+        HOLD_THRESHOLD_MS.store(
+            super::clamp_hold_threshold_ms(config.hold_threshold_ms),
+            Ordering::Relaxed,
+        );
 
         let (tx, rx) = mpsc::channel::<RawHookMsg>();
         if HOOK_TX.set(tx).is_err() {
@@ -181,7 +206,6 @@ mod imp {
 
         let should_open = Arc::new(should_open);
         let on_event = Arc::new(on_event);
-        let hold_ms = config.hold_threshold_ms;
 
         // Event dispatcher thread: executes COM queries and Tauri callbacks safely off the hook thread.
         thread::Builder::new()
@@ -192,6 +216,7 @@ mod imp {
                         RawHookMsg::RButtonDown { gen, x, y } => {
                             let should_open = Arc::clone(&should_open);
                             let on_event = Arc::clone(&on_event);
+                            let hold_ms = HOLD_THRESHOLD_MS.load(Ordering::Relaxed);
                             thread::spawn(move || {
                                 let step = Duration::from_millis(15);
                                 let total = Duration::from_millis(hold_ms);
@@ -289,6 +314,14 @@ mod imp {
     }
 }
 
+/// Update the right-click hold threshold live (clamped to `150..=500` ms).
+pub fn set_hold_threshold_ms(ms: u64) {
+    #[cfg(windows)]
+    imp::set_hold_threshold_ms(ms);
+    #[cfg(not(windows))]
+    let _ = ms;
+}
+
 /// Start listening for right-click hold gestures on Windows.
 ///
 /// `should_open` is invoked after holding right-click for `config.hold_threshold_ms` to verify
@@ -311,5 +344,28 @@ where
     {
         let _ = (config, should_open, on_event);
         Err(Win32Error::UnsupportedPlatform)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn clamp_hold_threshold_bounds_range() {
+        assert_eq!(clamp_hold_threshold_ms(50), MIN_HOLD_THRESHOLD_MS);
+        assert_eq!(clamp_hold_threshold_ms(150), 150);
+        assert_eq!(clamp_hold_threshold_ms(250), 250);
+        assert_eq!(clamp_hold_threshold_ms(500), 500);
+        assert_eq!(clamp_hold_threshold_ms(900), MAX_HOLD_THRESHOLD_MS);
+
+        #[cfg(windows)]
+        {
+            set_hold_threshold_ms(325);
+            assert_eq!(imp::get_hold_threshold_ms(), 325);
+            set_hold_threshold_ms(10);
+            assert_eq!(imp::get_hold_threshold_ms(), MIN_HOLD_THRESHOLD_MS);
+            set_hold_threshold_ms(250);
+        }
     }
 }

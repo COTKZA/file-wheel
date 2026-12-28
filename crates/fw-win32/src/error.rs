@@ -6,6 +6,8 @@ pub enum Win32Error {
     HookInstallFailed(String),
     ShellQueryFailed(String),
     RegistryFailed(String),
+    SingleInstanceFailed(String),
+    RecycleFailed(String),
     NotImplemented(&'static str),
 }
 
@@ -16,6 +18,12 @@ impl fmt::Display for Win32Error {
             Self::HookInstallFailed(msg) => write!(f, "failed to install mouse hook: {msg}"),
             Self::ShellQueryFailed(msg) => write!(f, "failed to query Explorer selection: {msg}"),
             Self::RegistryFailed(msg) => write!(f, "failed to access Windows startup registry: {msg}"),
+            Self::SingleInstanceFailed(msg) => {
+                write!(f, "failed to initialize single-instance lock: {msg}")
+            }
+            Self::RecycleFailed(msg) => {
+                write!(f, "failed to move file(s) to Recycle Bin: {msg}")
+            }
             Self::NotImplemented(msg) => write!(f, "not yet implemented: {msg}"),
         }
     }

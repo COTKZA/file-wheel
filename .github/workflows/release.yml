@@ -12,10 +12,13 @@ jobs:
   publish-tauri:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
+
+      - name: Run Workspace Tests
+        run: cargo test --workspace
 
       - name: Build & Release Tauri App
         uses: tauri-apps/tauri-action@v0

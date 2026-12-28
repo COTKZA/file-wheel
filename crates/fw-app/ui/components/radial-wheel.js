@@ -1,7 +1,7 @@
 import {
   describeAnnularSector,
-  getInnerCategoryAngles,
-  getSideSubSliceAngles,
+  getCategorySubSliceAngles,
+  getInnerCategoryArc,
   polarToCartesian,
 } from "../utils/geometry.js";
 import { listenEvent } from "../utils/ipc.js";
@@ -68,7 +68,13 @@ function renderWheel(payload) {
     categoriesById.set(cat.id, cat);
 
     // 1. Inner primary category wedge
-    const { start, end, mid } = getInnerCategoryAngles(cat.side, singleCategory, 0.08);
+    const { start, end, mid } = getInnerCategoryArc(
+      cat.innerStartRad,
+      cat.innerEndRad,
+      cat.centerAngleRad,
+      singleCategory,
+      0.08
+    );
     const catPathData = describeAnnularSector(
       CENTER,
       CENTER,
@@ -85,17 +91,16 @@ function renderWheel(payload) {
 
     const catLabelPos = polarToCartesian(CENTER, CENTER, INNER_CAT_LABEL_R, mid);
     const catFo = document.createElementNS(SVG_NS, "foreignObject");
-    catFo.setAttribute("x", String(catLabelPos.x - 38));
+    catFo.setAttribute("x", String(catLabelPos.x - 40));
     catFo.setAttribute("y", String(catLabelPos.y - 26));
-    catFo.setAttribute("width", "76");
+    catFo.setAttribute("width", "80");
     catFo.setAttribute("height", "52");
 
-    const chevron = cat.side === "left" ? "‹" : "›";
     const catContent = document.createElement("div");
     catContent.className = "wheel-cat-content";
     catContent.innerHTML = `
       <span class="wheel-cat-icon">${getCategoryIconSvg(cat.id)}</span>
-      <span class="wheel-cat-label">${cat.side === "left" ? `${chevron}\u200A${cat.label}` : `${cat.label}\u200A${chevron}`}</span>
+      <span class="wheel-cat-label">${cat.label}</span>
     `;
     catFo.appendChild(catContent);
     catGroup.appendChild(catFo);
@@ -103,16 +108,22 @@ function renderWheel(payload) {
     mainCategoriesLayer.appendChild(catGroup);
     mainCatElements.set(cat.id, catGroup);
 
-    // 2. Expandable outer side sub-menu fan (hidden until parent category is hovered)
+    // 2. Expandable outer sub-menu fan (hidden until parent category is hovered)
     const subContainer = document.createElementNS(SVG_NS, "g");
     subContainer.classList.add("wheel-submenu-fan");
     subContainer.dataset.category = cat.id;
-    subContainer.dataset.side = cat.side;
 
     const subEls = [];
     const items = cat.items ?? [];
     items.forEach((item, idx) => {
-      const angles = getSideSubSliceAngles(cat.side, idx, items.length, 0.036);
+      const angles = getCategorySubSliceAngles(
+        cat.centerAngleRad,
+        cat.fanSpanRad,
+        cat.fanClockwise,
+        idx,
+        items.length,
+        0.036
+      );
       const slicePathData = describeAnnularSector(
         CENTER,
         CENTER,
@@ -129,9 +140,9 @@ function renderWheel(payload) {
 
       const itemPos = polarToCartesian(CENTER, CENTER, OUTER_SUB_LABEL_R, angles.mid);
       const itemFo = document.createElementNS(SVG_NS, "foreignObject");
-      itemFo.setAttribute("x", String(itemPos.x - 42));
+      itemFo.setAttribute("x", String(itemPos.x - 46));
       itemFo.setAttribute("y", String(itemPos.y - 26));
-      itemFo.setAttribute("width", "84");
+      itemFo.setAttribute("width", "92");
       itemFo.setAttribute("height", "52");
 
       const itemContent = document.createElement("div");
@@ -196,7 +207,7 @@ function updateHoverState(activeCategoryId, hoveredSubIndex) {
     hubSubEl.textContent = currentFileLabel || hoveredItem.ext;
   } else {
     hubTitleEl.textContent = cat.label;
-    hubSubEl.textContent = cat.side === "left" ? "Slide left" : "Slide right";
+    hubSubEl.textContent = cat.hint || "Slide out";
   }
 }
 

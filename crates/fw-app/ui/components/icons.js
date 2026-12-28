@@ -10,10 +10,21 @@ const CATEGORY_ICONS = {
     <path d="M7 21l-4-4 4-4"/>
     <path d="M21 17H3"/>
   </svg>`,
+  resize: `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+    <polyline points="15 3 21 3 21 9"/>
+    <polyline points="9 21 3 21 3 15"/>
+    <line x1="21" y1="3" x2="14" y2="10"/>
+    <line x1="3" y1="21" x2="10" y2="14"/>
+  </svg>`,
   merge: `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
     <path d="M12 3l8 4.5-8 4.5-8-4.5L12 3z"/>
     <path d="M4 12l8 4.5 8-4.5"/>
     <path d="M4 16.5L12 21l8-4.5"/>
+  </svg>`,
+  extract: `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+    <polyline points="17 8 12 3 7 8"/>
+    <line x1="12" y1="3" x2="12" y2="15"/>
   </svg>`,
 };
 
@@ -48,6 +59,20 @@ const FORMAT_ICONS = {
     <rect x="3" y="3" width="18" height="18" rx="3"/>
     <path d="M3 9h18M3 15h18M9 3v18M15 3v18"/>
   </svg>`,
+  "resize-50": `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="3" y="3" width="18" height="18" rx="3" stroke-dasharray="3 3"/>
+    <rect x="3" y="12" width="9" height="9" rx="2"/>
+  </svg>`,
+  "resize-1920": `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="2.5" y="5" width="19" height="14" rx="2.5"/>
+    <polyline points="14 9 18 9 18 13"/>
+    <line x1="18" y1="9" x2="13" y2="14"/>
+  </svg>`,
+  "resize-1080": `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="4" y="6" width="16" height="12" rx="2.5"/>
+    <polyline points="10 14 7 14 7 11"/>
+    <line x1="7" y1="14" x2="11.5" y2="9.5"/>
+  </svg>`,
   "merge-pdf": `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
     <path d="M9 3h6l4 4v9a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/>
     <path d="M15 3v4h4"/>
@@ -59,6 +84,16 @@ const FORMAT_ICONS = {
     <path d="M12 4v10"/>
     <path d="M10.5 7h3M10.5 10h3M10.5 13h3"/>
     <rect x="10" y="14.5" width="4" height="3.5" rx="1"/>
+  </svg>`,
+  "extract-folder": `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>
+    <polyline points="15 13 12 10 9 13"/>
+    <line x1="12" y1="10" x2="12" y2="17"/>
+  </svg>`,
+  "extract-here": `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+    <polyline points="7 10 12 15 17 10"/>
+    <line x1="12" y1="15" x2="12" y2="3"/>
   </svg>`,
 };
 
@@ -73,6 +108,9 @@ const STATUS_ICONS = {
   info: `<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
     <circle cx="12" cy="12" r="9"/>
     <path d="M12 8h.01M12 12v4"/>
+  </svg>`,
+  working: `<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+    <path d="M12 3a9 9 0 1 1-6.36 2.64"/>
   </svg>`,
 };
 

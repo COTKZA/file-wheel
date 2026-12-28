@@ -20,7 +20,7 @@
           <div class="settings-title-group">
             <div class="settings-title-row">
               <h1 class="settings-title">Settings</h1>
-              <span id="settings-version" class="settings-version">v0.5.0</span>
+              <span id="settings-version" class="settings-version">v0.6.0</span>
             </div>
             <p class="settings-subtitle">File Wheel</p>
           </div>
@@ -33,8 +33,13 @@
         </button>
       </header>
 
+      <nav class="settings-tabs" role="tablist" aria-label="Settings sections">
+        <button id="tab-general" class="settings-tab is-active" type="button" role="tab" aria-selected="true" aria-controls="panel-general" tabindex="0">General</button>
+        <button id="tab-output" class="settings-tab" type="button" role="tab" aria-selected="false" aria-controls="panel-output" tabindex="-1">Output</button>
+      </nav>
+
       <div class="settings-content">
-        <section class="settings-panel" aria-label="Preferences">
+        <section id="panel-general" class="settings-panel" role="tabpanel" aria-labelledby="tab-general">
           <div class="settings-item">
             <span class="settings-item-icon" aria-hidden="true">
               <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
@@ -63,8 +68,42 @@
 
           <div id="startup-feedback" class="settings-feedback" role="status" hidden></div>
 
-          <div class="settings-item settings-item-theme">
-            <div class="settings-theme-head">
+          <div class="settings-item settings-item-stacked">
+            <div class="settings-item-head">
+              <span class="settings-item-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="12" cy="12" r="9" />
+                  <path d="M12 7v5l3 2" />
+                </svg>
+              </span>
+              <div class="settings-item-copy">
+                <div class="settings-item-title">Right-click Hold Delay</div>
+                <div class="settings-item-desc">Hold duration before the radial wheel opens.</div>
+              </div>
+              <span id="hold-delay-value" class="settings-value-pill">250 ms</span>
+            </div>
+
+            <div class="settings-slider-wrap">
+              <input
+                id="hold-delay-slider"
+                class="settings-slider"
+                type="range"
+                min="150"
+                max="500"
+                step="25"
+                value="250"
+                aria-label="Right-click Hold Delay in milliseconds"
+              />
+              <div class="settings-slider-scale">
+                <button class="settings-scale-btn" type="button" data-hold-preset="150">150 ms</button>
+                <button class="settings-scale-btn settings-slider-mid" type="button" data-hold-preset="250">250 ms</button>
+                <button class="settings-scale-btn" type="button" data-hold-preset="500">500 ms</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="settings-item settings-item-stacked">
+            <div class="settings-item-head">
               <span class="settings-item-icon" aria-hidden="true">
                 <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
                   <circle cx="12" cy="12" r="9" />
@@ -116,10 +155,107 @@
             </div>
           </div>
         </section>
+
+        <section id="panel-output" class="settings-panel" role="tabpanel" aria-labelledby="tab-output" hidden>
+          <div class="settings-item settings-item-stacked">
+            <div class="settings-item-head">
+              <span class="settings-item-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                  <line x1="4" y1="21" x2="4" y2="14" />
+                  <line x1="4" y1="10" x2="4" y2="3" />
+                  <line x1="12" y1="21" x2="12" y2="12" />
+                  <line x1="12" y1="8" x2="12" y2="3" />
+                  <line x1="20" y1="21" x2="20" y2="16" />
+                  <line x1="20" y1="12" x2="20" y2="3" />
+                  <line x1="1" y1="14" x2="7" y2="14" />
+                  <line x1="9" y1="8" x2="15" y2="8" />
+                  <line x1="17" y1="16" x2="23" y2="16" />
+                </svg>
+              </span>
+              <div class="settings-item-copy">
+                <div class="settings-item-title">Output Quality</div>
+                <div class="settings-item-desc">JPG &amp; PDF compression. WEBP encodes losslessly.</div>
+              </div>
+            </div>
+
+            <div class="settings-seg settings-seg-3" role="radiogroup" aria-label="Output Quality">
+              <button class="settings-seg-btn settings-seg-btn-quality" type="button" role="radio" aria-checked="false" tabindex="-1" data-quality-option="80">
+                <span class="seg-main">Small</span>
+                <span class="seg-sub">80%</span>
+              </button>
+              <button class="settings-seg-btn settings-seg-btn-quality is-active" type="button" role="radio" aria-checked="true" tabindex="0" data-quality-option="90">
+                <span class="seg-main">Balanced</span>
+                <span class="seg-sub">90%</span>
+              </button>
+              <button class="settings-seg-btn settings-seg-btn-quality" type="button" role="radio" aria-checked="false" tabindex="-1" data-quality-option="100">
+                <span class="seg-main">Max</span>
+                <span class="seg-sub">100%</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="settings-item settings-item-stacked">
+            <div class="settings-item-head">
+              <span class="settings-item-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />
+                </svg>
+              </span>
+              <div class="settings-item-copy">
+                <div class="settings-item-title">Save Location</div>
+                <div class="settings-item-desc">Where output files are saved.</div>
+              </div>
+            </div>
+
+            <div class="settings-seg settings-seg-2" role="radiogroup" aria-label="Save Location">
+              <button class="settings-seg-btn is-active" type="button" role="radio" aria-checked="true" tabindex="0" data-location-option="sameFolder">Same folder</button>
+              <button class="settings-seg-btn" type="button" role="radio" aria-checked="false" tabindex="-1" data-location-option="customFolder">Custom</button>
+            </div>
+
+            <div id="custom-folder-row" class="settings-custom-folder" hidden>
+              <div id="custom-folder-path" class="settings-folder-path is-empty" title="">No folder selected (uses Same folder)</div>
+              <div class="settings-folder-actions">
+                <button id="browse-folder-btn" class="settings-btn-secondary" type="button">Browse…</button>
+                <button id="open-folder-btn" class="settings-btn-secondary" type="button" disabled>Open</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="settings-item">
+            <span class="settings-item-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="3 6 5 6 21 6" />
+                <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
+                <path d="M10 11v6M14 11v6" />
+                <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2" />
+              </svg>
+            </span>
+            <div class="settings-item-copy">
+              <div class="settings-item-title">Move Originals to Recycle Bin</div>
+              <div class="settings-item-desc">Convert only — send sources to Recycle Bin.</div>
+            </div>
+            <div class="settings-switch-group">
+              <span id="recycle-status" class="settings-status">Off</span>
+              <button
+                id="recycle-toggle"
+                class="settings-switch"
+                type="button"
+                role="switch"
+                aria-checked="false"
+                aria-label="Move Originals to Recycle Bin"
+              >
+                <span class="settings-switch-thumb"></span>
+              </button>
+            </div>
+          </div>
+        </section>
       </div>
 
       <footer class="settings-footer">
-        <span id="settings-save-note" class="settings-hint">Saved automatically</span>
+        <div class="settings-footer-left">
+          <button id="settings-reset" class="settings-btn-ghost" type="button" disabled>Reset defaults</button>
+          <span id="settings-save-note" class="settings-hint">Saved automatically</span>
+        </div>
         <button id="settings-done" class="settings-btn-primary" type="button">Done</button>
       </footer>
     </main>
