@@ -15,23 +15,31 @@ file-wheel/
 ├── .github/
 │   └── workflows/
 │       └── release.yml                # GitHub Actions: builds NSIS .exe, signs .sig, generates latest.json & publishes Release
+├── .impeccable/
+│   └── design.json                    # Impeccable design system sidecar (tonal ramps, shadows, motion, HTML/CSS previews)
 ├── .gitignore                         # Ignores build output and temporary files (/target/, *.log, etc.)
 ├── Cargo.lock                         # Locked dependency graph for the Cargo Workspace
 ├── Cargo.toml                         # Cargo Workspace root (members & shared dependencies)
 ├── CHANGELOG.md                       # Release history in plain English
+├── DESIGN.md                          # Liquid Glass UI design system specification and tokens
 ├── PROJECT_STRUCTURE.md               # This project structure reference
 ├── README.md                          # Overview, installation, usage, and build instructions
 └── crates/                            # All workspace crates
     ├── fw-converter/                  # Pure Rust library: offline image conversion & file merging (no Windows/Tauri dependency)
     │   ├── Cargo.toml                 # Crate manifest (pure-Rust `image` v0.25, `flate2`, `crc32fast`)
     │   ├── src/
-    │   │   ├── lib.rs                 # Public API (`convert_file`, `convert_batch`, `merge_to_pdf`, `merge_to_zip`)
-    │   │   ├── archive.rs             # Pure-Rust PKZIP 2.0 archiver with DEFLATE compression & UTF-8 filenames
+    │   │   ├── lib.rs                 # Public API re-exports (`convert_file`, `convert_batch`, `merge_to_pdf`, `merge_to_zip`, `ImageFormat`)
     │   │   ├── error.rs               # `ConvertError` enum
-    │   │   ├── format.rs              # `ImageFormat`, source detection, and source-extension hiding
+    │   │   ├── imaging.rs             # Shared image decoding and RGBA-to-RGB8 white-background flattening helpers
     │   │   ├── naming.rs              # Non-colliding output filenames (`_1`, `_2`, `_merged`)
-    │   │   ├── pdf.rs                 # Single-page & multi-page PDF 1.4 image writer
-    │   │   └── raster.rs              # Raster conversion (`PNG`, `JPG`, `WEBP`, `ICO`, `BMP`) & alpha flattening
+    │   │   ├── convert/               # Single/batch format conversion category
+    │   │   │   ├── mod.rs             # `convert_file` and `convert_batch` orchestration
+    │   │   │   ├── format.rs          # `ImageFormat`, source detection, and source-extension hiding
+    │   │   │   └── raster.rs          # Raster conversion (`PNG`, `JPG`, `WEBP`, `ICO`, `BMP`)
+    │   │   └── merge/                 # Multi-file merge & archive category
+    │   │       ├── mod.rs             # `merge_to_pdf` and `merge_to_zip` orchestration
+    │   │       ├── pdf.rs             # Single-page & multi-page PDF 1.4 image writer
+    │   │       └── zip.rs             # Pure-Rust PKZIP 2.0 archiver with DEFLATE compression & UTF-8 filenames
     │   └── tests/
     │       └── converter_tests.rs     # Integration tests covering all formats, multi-page PDF, ZIP merge, and collision naming
     ├── fw-win32/                      # Windows API library: mouse/keyboard hooks & Explorer/Desktop Shell COM
@@ -83,9 +91,11 @@ file-wheel/
 | `.agents/rules/documentation-style.md` | Writing style rules for `README.md`, `CHANGELOG.md`, and GitHub Release notes |
 | `.agents/rules/project-maintenance.md` | Maintenance rules keeping `CHANGELOG.md` and `PROJECT_STRUCTURE.md` accurate on every update |
 | `.github/workflows/release.yml` | Automated Windows release pipeline triggered on `v*` tags (builds `.exe`, signs `.sig`, generates `latest.json`, and publishes to GitHub Releases) |
+| `.impeccable/design.json` | Machine-readable Liquid Glass UI extensions (OKLCH tonal ramps, shadows, motion tokens, component previews) paired with `DESIGN.md` |
 | `.gitignore` | Excludes build artifacts and local junk such as Cargo's `/target/` |
 | `Cargo.toml` / `Cargo.lock` | Cargo Workspace configuration and locked dependency versions |
 | `CHANGELOG.md` | Plain-English release notes for each version |
+| `DESIGN.md` | Liquid Glass UI design system specification, tokens, geometry, and visual rules |
 | `PROJECT_STRUCTURE.md` | Repository layout and file reference |
 | `README.md` | Project overview, install guide, and build instructions |
 

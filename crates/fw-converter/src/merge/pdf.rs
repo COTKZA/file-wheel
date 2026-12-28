@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use image::codecs::jpeg::JpegEncoder;
 
-use crate::raster::{decode_image, flatten_to_rgb8};
+use crate::imaging::{decode_image, flatten_to_rgb8};
 use crate::ConvertError;
 
 /// Maximum PDF 1.4 page dimension in points (200 inches * 72 pt/in).

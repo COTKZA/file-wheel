@@ -4,7 +4,7 @@ Plain-English release notes for **File Wheel**.
 
 ## Unreleased
 
-- _No unreleased changes yet._
+- **Cleaner `fw-converter` module layout:** split `crates/fw-converter/src/` into dedicated `convert/` (`format.rs`, `raster.rs`) and `merge/` (`pdf.rs`, `zip.rs`) folders with shared `imaging.rs` helpers while keeping all crate-root exports unchanged.
 
 ## 0.3.1 (2026-12-27) - Icons in the Windows System Tray right-click menu
 

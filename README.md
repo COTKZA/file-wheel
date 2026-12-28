@@ -2,7 +2,7 @@
 
 Convert images and merge files directly inside Windows File Explorer or on the Desktop. **Hold right-click (~250 ms)** on selected files, drag toward the action you want on the radial wheel, and release.
 
-**[Download](https://github.com/COTKZA/file-wheel/releases)** · **[Report a problem](https://github.com/COTKZA/file-wheel/issues)** · **[Changelog](CHANGELOG.md)** · **[Project Structure](PROJECT_STRUCTURE.md)**
+**[Download](https://github.com/COTKZA/file-wheel/releases)** · **[Report a problem](https://github.com/COTKZA/file-wheel/issues)** · **[Design System](DESIGN.md)** · **[Changelog](CHANGELOG.md)** · **[Project Structure](PROJECT_STRUCTURE.md)**
 
 ## What it does
 

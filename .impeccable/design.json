@@ -1,0 +1,293 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-28T05:32:00Z",
+  "title": "Design System: File Wheel",
+  "extensions": {
+    "colorMeta": {
+      "dark-glass-surface": {
+        "role": "neutral",
+        "displayName": "Dark Glass Surface",
+        "canonical": "oklch(22% 0 0 / 0.76)",
+        "tonalRamp": [
+          "oklch(12% 0 0)",
+          "oklch(17% 0 0)",
+          "oklch(22% 0 0)",
+          "oklch(29% 0 0)",
+          "oklch(40% 0 0)",
+          "oklch(54% 0 0)",
+          "oklch(72% 0 0)",
+          "oklch(90% 0 0)"
+        ]
+      },
+      "dark-glass-hover": {
+        "role": "neutral",
+        "displayName": "Dark Glass Hover",
+        "canonical": "oklch(34% 0 0 / 0.90)",
+        "tonalRamp": [
+          "oklch(14% 0 0)",
+          "oklch(20% 0 0)",
+          "oklch(27% 0 0)",
+          "oklch(34% 0 0)",
+          "oklch(46% 0 0)",
+          "oklch(60% 0 0)",
+          "oklch(76% 0 0)",
+          "oklch(92% 0 0)"
+        ]
+      },
+      "dark-text-primary": {
+        "role": "neutral",
+        "displayName": "Dark Ink Primary",
+        "canonical": "oklch(98.5% 0 0)",
+        "tonalRamp": [
+          "oklch(20% 0 0)",
+          "oklch(34% 0 0)",
+          "oklch(48% 0 0)",
+          "oklch(62% 0 0)",
+          "oklch(74% 0 0)",
+          "oklch(84% 0 0)",
+          "oklch(92% 0 0)",
+          "oklch(98.5% 0 0)"
+        ]
+      },
+      "light-glass-surface": {
+        "role": "neutral",
+        "displayName": "Light Glass Surface",
+        "canonical": "oklch(98.5% 0 0 / 0.78)",
+        "tonalRamp": [
+          "oklch(18% 0 0)",
+          "oklch(32% 0 0)",
+          "oklch(48% 0 0)",
+          "oklch(64% 0 0)",
+          "oklch(78% 0 0)",
+          "oklch(88% 0 0)",
+          "oklch(94% 0 0)",
+          "oklch(98.5% 0 0)"
+        ]
+      },
+      "light-glass-hover": {
+        "role": "neutral",
+        "displayName": "Light Glass Hover",
+        "canonical": "oklch(100% 0 0 / 0.95)",
+        "tonalRamp": [
+          "oklch(22% 0 0)",
+          "oklch(38% 0 0)",
+          "oklch(54% 0 0)",
+          "oklch(68% 0 0)",
+          "oklch(80% 0 0)",
+          "oklch(89% 0 0)",
+          "oklch(95% 0 0)",
+          "oklch(100% 0 0)"
+        ]
+      },
+      "light-text-primary": {
+        "role": "neutral",
+        "displayName": "Light Ink Primary",
+        "canonical": "oklch(14.5% 0 0)",
+        "tonalRamp": [
+          "oklch(14.5% 0 0)",
+          "oklch(26% 0 0)",
+          "oklch(38% 0 0)",
+          "oklch(50% 0 0)",
+          "oklch(64% 0 0)",
+          "oklch(76% 0 0)",
+          "oklch(88% 0 0)",
+          "oklch(96% 0 0)"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "title": {
+        "displayName": "Title",
+        "purpose": "Primary readout inside the center hub and Toast notification headline."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Inner category labels (Convert / Merge) and Toast detail lines."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Single-line action labels inside the outer radial sub-menu slices."
+      },
+      "micro": {
+        "displayName": "Micro",
+        "purpose": "Compact uppercase pill badge inside the center hub."
+      }
+    },
+    "shadows": [
+      {
+        "name": "dark-ambient-stage",
+        "value": "drop-shadow(0 18px 34px rgba(0, 0, 0, 0.58))",
+        "purpose": "Anchors the smoked glass wheel above dark or mixed desktops."
+      },
+      {
+        "name": "light-ambient-stage",
+        "value": "drop-shadow(0 16px 32px rgba(9, 9, 11, 0.18))",
+        "purpose": "Lifts the frosted crystal wheel cleanly off bright File Explorer folders."
+      },
+      {
+        "name": "dark-hub-depth",
+        "value": "inset 0 1px 1px rgba(255, 255, 255, 0.22), 0 8px 24px rgba(0, 0, 0, 0.50)",
+        "purpose": "Separates the obsidian cancel hub from the inner ring."
+      },
+      {
+        "name": "light-hub-depth",
+        "value": "inset 0 1px 1px rgba(255, 255, 255, 0.90), 0 8px 22px rgba(9, 9, 11, 0.14)",
+        "purpose": "Gives the crystal cancel hub gentle physical lift."
+      },
+      {
+        "name": "dark-hover-halo",
+        "value": "drop-shadow(0 0 12px rgba(255, 255, 255, 0.24))",
+        "purpose": "Crisp colorless luminous lift signaling a release-ready target in Dark mode."
+      },
+      {
+        "name": "light-hover-halo",
+        "value": "drop-shadow(0 6px 14px rgba(9, 9, 11, 0.18))",
+        "purpose": "Clean elevated glass shadow signaling a release-ready target in Light mode."
+      }
+    ],
+    "motion": [
+      {
+        "name": "ease-liquid-spring",
+        "value": "cubic-bezier(0.22, 1, 0.36, 1)",
+        "purpose": "Taut spring-like deceleration for wheel open, sub-menu expansion, and Toast entry."
+      },
+      {
+        "name": "duration-open",
+        "value": "180ms",
+        "purpose": "Scale reveal from 0.84 to 1.0 when the right-click hold opens the wheel."
+      },
+      {
+        "name": "duration-fan",
+        "value": "190ms",
+        "purpose": "Side fan expansion beside the hovered primary category."
+      },
+      {
+        "name": "duration-hover",
+        "value": "120ms",
+        "purpose": "Crisp slice lift, specular rim brightening, and center hub update."
+      },
+      {
+        "name": "duration-toast-hold",
+        "value": "2800ms",
+        "purpose": "Auto-dismiss hold duration before sliding and fading out the Toast card."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "wheel-stage",
+        "value": "520px"
+      },
+      {
+        "name": "toast-window",
+        "value": "360px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Center Hub (Dark)",
+      "kind": "custom",
+      "refersTo": "wheel-hub-dark",
+      "description": "Colorless smoked obsidian circular hub showing live category, format, or cancel state.",
+      "html": "<div class=\"ds-hub-dark\"><span class=\"ds-pill-dark\">CONVERT</span><strong class=\"ds-hub-dark-title\">WEBP</strong><span class=\"ds-hub-dark-sub\">hero.png</span></div>",
+      "css": ".ds-hub-dark { width: 104px; height: 104px; border-radius: 50%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; padding: 8px; text-align: center; font-family: 'Segoe UI Variable', 'Segoe UI', system-ui, sans-serif; color: #fafafa; background: radial-gradient(circle at 28% 22%, rgba(255, 255, 255, 0.14), transparent 52%), rgba(14, 14, 17, 0.88); backdrop-filter: blur(22px) saturate(140%); border: 1.5px solid rgba(255, 255, 255, 0.24); box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.22), 0 8px 24px rgba(0, 0, 0, 0.50); transition: border-color 140ms ease, box-shadow 140ms ease, transform 160ms cubic-bezier(0.22, 1, 0.36, 1); } .ds-hub-dark:hover { transform: scale(1.04); border-color: rgba(255, 255, 255, 0.62); box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.34), 0 0 18px rgba(255, 255, 255, 0.20), 0 10px 28px rgba(0, 0, 0, 0.56); } .ds-pill-dark { font-size: 9px; font-weight: 700; letter-spacing: 0.08em; padding: 2px 7px; border-radius: 999px; background: rgba(255, 255, 255, 0.12); color: #fafafa; line-height: 1.2; } .ds-hub-dark-title { font-size: 13.5px; font-weight: 700; letter-spacing: 0.03em; line-height: 1.2; } .ds-hub-dark-sub { font-size: 10px; font-weight: 500; color: rgba(161, 161, 170, 0.86); }"
+    },
+    {
+      "name": "Center Hub (Light)",
+      "kind": "custom",
+      "refersTo": "wheel-hub-light",
+      "description": "Colorless frosted crystal circular hub designed for Windows Light mode.",
+      "html": "<div class=\"ds-hub-light\"><span class=\"ds-pill-light\">CONVERT</span><strong class=\"ds-hub-light-title\">WEBP</strong><span class=\"ds-hub-light-sub\">hero.png</span></div>",
+      "css": ".ds-hub-light { width: 104px; height: 104px; border-radius: 50%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; padding: 8px; text-align: center; font-family: 'Segoe UI Variable', 'Segoe UI', system-ui, sans-serif; color: #09090b; background: radial-gradient(circle at 28% 22%, rgba(255, 255, 255, 0.86), transparent 55%), rgba(252, 252, 254, 0.90); backdrop-filter: blur(22px) saturate(140%); border: 1.5px solid rgba(9, 9, 11, 0.16); box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.92), 0 8px 22px rgba(9, 9, 11, 0.14); transition: border-color 140ms ease, box-shadow 140ms ease, transform 160ms cubic-bezier(0.22, 1, 0.36, 1); } .ds-hub-light:hover { transform: scale(1.04); border-color: rgba(9, 9, 11, 0.48); box-shadow: inset 0 1px 1px #ffffff, 0 10px 26px rgba(9, 9, 11, 0.20); } .ds-pill-light { font-size: 9px; font-weight: 700; letter-spacing: 0.08em; padding: 2px 7px; border-radius: 999px; background: rgba(9, 9, 11, 0.08); color: #09090b; line-height: 1.2; } .ds-hub-light-title { font-size: 13.5px; font-weight: 700; letter-spacing: 0.03em; line-height: 1.2; } .ds-hub-light-sub { font-size: 10px; font-weight: 500; color: rgba(82, 82, 91, 0.84); }"
+    },
+    {
+      "name": "Wheel Slices (Dark)",
+      "kind": "button",
+      "refersTo": "wheel-slice-dark",
+      "description": "Colorless smoked glass category and action tiles communicating hover via luminance lift only.",
+      "html": "<div class=\"ds-row-dark\"><button class=\"ds-slice-dark\" type=\"button\"><svg viewBox=\"0 0 24 24\" width=\"20\" height=\"20\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M17 3l4 4-4 4\"/><path d=\"M3 7h18\"/><path d=\"M7 21l-4-4 4-4\"/><path d=\"M21 17H3\"/></svg><span>‹ Convert</span></button><button class=\"ds-slice-dark ds-slice-dark-alt\" type=\"button\"><svg viewBox=\"0 0 24 24\" width=\"20\" height=\"20\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M12 3l8 4.5-8 4.5-8-4.5L12 3z\"/><path d=\"M4 12l8 4.5 8-4.5\"/><path d=\"M4 16.5L12 21l8-4.5\"/></svg><span>Merge ›</span></button></div>",
+      "css": ".ds-row-dark { display: inline-flex; gap: 10px; } .ds-slice-dark { display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; width: 88px; height: 66px; border-radius: 16px; font-family: 'Segoe UI Variable', 'Segoe UI', system-ui, sans-serif; font-size: 11.5px; font-weight: 700; letter-spacing: 0.04em; color: rgba(244, 244, 245, 0.78); background: linear-gradient(145deg, rgba(255, 255, 255, 0.12), transparent 50%), rgba(18, 18, 22, 0.76); backdrop-filter: blur(20px) saturate(140%); border: 1.25px solid rgba(255, 255, 255, 0.18); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 8px 20px rgba(0, 0, 0, 0.38); cursor: pointer; transition: transform 120ms cubic-bezier(0.22, 1, 0.36, 1), background 120ms ease, border-color 120ms ease, box-shadow 120ms ease, color 120ms ease; } .ds-slice-dark-alt { background: linear-gradient(145deg, rgba(255, 255, 255, 0.12), transparent 50%), rgba(26, 26, 30, 0.80); } .ds-slice-dark:hover, .ds-slice-dark:focus-visible { outline: none; color: #fafafa; background: linear-gradient(145deg, rgba(255, 255, 255, 0.16), transparent 52%), rgba(48, 48, 54, 0.90); border-color: rgba(255, 255, 255, 0.62); transform: scale(1.04); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.34), 0 0 14px rgba(255, 255, 255, 0.24), 0 10px 24px rgba(0, 0, 0, 0.46); }"
+    },
+    {
+      "name": "Wheel Slices (Light)",
+      "kind": "button",
+      "refersTo": "wheel-slice-light",
+      "description": "Colorless frosted crystal category and action tiles communicating hover via crisp brightness and graphite rim.",
+      "html": "<div class=\"ds-row-light\"><button class=\"ds-slice-light\" type=\"button\"><svg viewBox=\"0 0 24 24\" width=\"20\" height=\"20\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M17 3l4 4-4 4\"/><path d=\"M3 7h18\"/><path d=\"M7 21l-4-4 4-4\"/><path d=\"M21 17H3\"/></svg><span>‹ Convert</span></button><button class=\"ds-slice-light ds-slice-light-alt\" type=\"button\"><svg viewBox=\"0 0 24 24\" width=\"20\" height=\"20\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M12 3l8 4.5-8 4.5-8-4.5L12 3z\"/><path d=\"M4 12l8 4.5 8-4.5\"/><path d=\"M4 16.5L12 21l8-4.5\"/></svg><span>Merge ›</span></button></div>",
+      "css": ".ds-row-light { display: inline-flex; gap: 10px; } .ds-slice-light { display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; width: 88px; height: 66px; border-radius: 16px; font-family: 'Segoe UI Variable', 'Segoe UI', system-ui, sans-serif; font-size: 11.5px; font-weight: 700; letter-spacing: 0.04em; color: rgba(24, 24, 27, 0.76); background: linear-gradient(145deg, rgba(255, 255, 255, 0.80), transparent 55%), rgba(250, 250, 252, 0.78); backdrop-filter: blur(20px) saturate(140%); border: 1.25px solid rgba(9, 9, 11, 0.14); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.90), 0 8px 18px rgba(9, 9, 11, 0.10); cursor: pointer; transition: transform 120ms cubic-bezier(0.22, 1, 0.36, 1), background 120ms ease, border-color 120ms ease, box-shadow 120ms ease, color 120ms ease; } .ds-slice-light-alt { background: linear-gradient(145deg, rgba(255, 255, 255, 0.74), transparent 55%), rgba(240, 240, 244, 0.82); } .ds-slice-light:hover, .ds-slice-light:focus-visible { outline: none; color: #09090b; background: rgba(255, 255, 255, 0.95); border-color: rgba(9, 9, 11, 0.48); transform: scale(1.04); box-shadow: inset 0 1px 0 #ffffff, 0 8px 20px rgba(9, 9, 11, 0.18); }"
+    },
+    {
+      "name": "Toast Card (Dark)",
+      "kind": "card",
+      "refersTo": "toast-card-dark",
+      "description": "Colorless smoked glass notification card confirming conversion or merge results.",
+      "html": "<div class=\"ds-toast-dark\"><div class=\"ds-toast-dark-icon\"><svg viewBox=\"0 0 24 24\" width=\"19\" height=\"19\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M20 6L9 17l-5-5\"/></svg></div><div class=\"ds-toast-body\"><div class=\"ds-toast-dark-title\">Converted to WEBP</div><div class=\"ds-toast-dark-detail\">hero-banner.webp</div></div></div>",
+      "css": ".ds-toast-dark { width: 320px; min-height: 72px; padding: 13px 16px; border-radius: 18px; display: flex; align-items: center; gap: 12px; font-family: 'Segoe UI Variable', 'Segoe UI', system-ui, sans-serif; background: linear-gradient(145deg, rgba(255, 255, 255, 0.10), transparent 46%), rgba(16, 16, 20, 0.84); backdrop-filter: blur(22px) saturate(140%); border: 1px solid rgba(255, 255, 255, 0.22); box-shadow: 0 14px 32px rgba(0, 0, 0, 0.50), inset 0 1px 0 rgba(255, 255, 255, 0.20); transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), border-color 140ms ease; } .ds-toast-dark:hover { transform: translateY(-2px); border-color: rgba(255, 255, 255, 0.45); } .ds-toast-dark-icon { width: 36px; height: 36px; border-radius: 11px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; background: rgba(255, 255, 255, 0.12); color: #fafafa; border: 1px solid rgba(255, 255, 255, 0.20); } .ds-toast-body { min-width: 0; flex: 1; } .ds-toast-dark-title { font-size: 13.5px; font-weight: 700; color: #fafafa; line-height: 1.3; } .ds-toast-dark-detail { margin-top: 2px; font-size: 12px; color: rgba(244, 244, 245, 0.78); line-height: 1.3; }"
+    },
+    {
+      "name": "Toast Card (Light)",
+      "kind": "card",
+      "refersTo": "toast-card-light",
+      "description": "Colorless frosted crystal notification card matching Windows Light mode.",
+      "html": "<div class=\"ds-toast-light\"><div class=\"ds-toast-light-icon\"><svg viewBox=\"0 0 24 24\" width=\"19\" height=\"19\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M20 6L9 17l-5-5\"/></svg></div><div class=\"ds-toast-body\"><div class=\"ds-toast-light-title\">Converted to WEBP</div><div class=\"ds-toast-light-detail\">hero-banner.webp</div></div></div>",
+      "css": ".ds-toast-light { width: 320px; min-height: 72px; padding: 13px 16px; border-radius: 18px; display: flex; align-items: center; gap: 12px; font-family: 'Segoe UI Variable', 'Segoe UI', system-ui, sans-serif; background: linear-gradient(145deg, rgba(255, 255, 255, 0.84), transparent 50%), rgba(250, 250, 252, 0.86); backdrop-filter: blur(22px) saturate(140%); border: 1px solid rgba(9, 9, 11, 0.14); box-shadow: 0 14px 30px rgba(9, 9, 11, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.92); transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), border-color 140ms ease; } .ds-toast-light:hover { transform: translateY(-2px); border-color: rgba(9, 9, 11, 0.34); } .ds-toast-light-icon { width: 36px; height: 36px; border-radius: 11px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; background: rgba(9, 9, 11, 0.08); color: #09090b; border: 1px solid rgba(9, 9, 11, 0.12); } .ds-toast-body { min-width: 0; flex: 1; } .ds-toast-light-title { font-size: 13.5px; font-weight: 700; color: #09090b; line-height: 1.3; } .ds-toast-light-detail { margin-top: 2px; font-size: 12px; color: rgba(24, 24, 27, 0.76); line-height: 1.3; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "Achromatic Liquid Lens",
+    "overview": "File Wheel lives directly on top of whatever the user already has open — a bright Windows 11 File Explorer folder, a dark Desktop wallpaper, or a colorful photo grid. To stay calm, timeless, and completely out of the way of the images being processed, the entire interface is colorless (0% saturation): pure optical liquid glass sculpted only with frosted density, hairline specular edges, soft caustic sheen, and monochrome ink.\n\nThe system adapts across three theme modes — System (default, following Windows Light/Dark mode automatically), Dark (smoked obsidian glass), and Light (frosted crystal glass). On an Operate overlay that appears for less than a second during a right-click hold, removing decorative hue makes selection instantaneous: the hovered target reads through luminance lift, crisp rim brightening, and subtle scale alone.",
+    "keyCharacteristics": [
+      "Zero chromatic color on the wheel: no colored icons, borders, fills, or glows on any category or format slice — pure monochrome glass and ink.",
+      "Full Dark, Light, and System parity: defaults to System (prefers-color-scheme), with manual Dark and Light overrides available from the System Tray.",
+      "Dual-surface legibility: dense frosted opacity guarantees crisp contrast whether the user triggers the wheel over a pure-white folder or a pitch-black wallpaper.",
+      "Refractive specular rims: every glass body pairs a subtle white top-left highlight with a neutral edge stroke and gentle caustic inner sheen.",
+      "Offline precision: native Windows typography and local monochrome SVG icons (thesvg.org-aligned) render instantly with zero network requests."
+    ],
+    "rules": [
+      {
+        "name": "The Achromatic Wheel Rule",
+        "body": "Zero chromatic hues on the radial wheel — no colored icons, borders, fills, or glows on any category or format slice. Communicate state strictly through luminance lift, specular rim brightening, and subtle scale.",
+        "section": "colors"
+      },
+      {
+        "name": "The System-First Theme Rule",
+        "body": "Default to System mode so Light Windows users see frosted crystal glass and Dark Windows users see smoked obsidian glass automatically, with manual Dark and Light overrides always available in the System Tray.",
+        "section": "colors"
+      },
+      {
+        "name": "The Dual-Wallpaper Contrast Rule",
+        "body": "Maintain dense frosted opacity — 0.76–0.90 in Dark mode and 0.78–0.95 in Light mode — so ink stays effortlessly readable over both bright File Explorer folders and dark wallpapers.",
+        "section": "colors"
+      },
+      {
+        "name": "The Micro-Scan Rule",
+        "body": "Every label on the radial wheel stays under two words and never wraps onto two lines. Long source filenames appear only in the center hub subtitle or Toast detail line with ellipsis truncation.",
+        "section": "typography"
+      },
+      {
+        "name": "The Optical Layering Rule",
+        "body": "Never substitute a flat solid box or heavy opaque border for translucent glass + specular rim. Always keep edge highlights thinner and subtler than the inner sheen.",
+        "section": "elevation"
+      },
+      {
+        "name": "The Zero-Pointer-Line Rule",
+        "body": "Do not render a line, tether, or dot tracking the cursor inside the wheel. Slice luminance lift and the center hub readout provide the entire directional feedback cleanly.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "Do keep the entire radial wheel and Toast overlay strictly colorless (0% saturation), using only frosted density, specular rims, and monochrome ink for hierarchy and hover states.",
+      "Do default to System theme mode (prefers-color-scheme) and ensure Dark and Light overrides offer identical contrast, spacing, and motion parity.",
+      "Do keep wheel and toast windows click-through (set_ignore_cursor_events(true)), non-focusing (focus: false), and shadowless at the OS window frame level so no rectangular box ever leaks behind rounded glass.",
+      "Do store all monochrome SVG icons locally inside crates/fw-app/ui/ following thesvg.org offline guidelines for zero-latency rendering.",
+      "Do restrict transitions to GPU-composited transform, opacity, and subtle filter shifts under 240ms, and respect prefers-reduced-motion: reduce."
+    ],
+    "donts": [
+      "Don't add colored icons, rainbow format accents, tinted borders, or neon glows anywhere on the radial wheel.",
+      "Don't expand outer sub-menu options immediately on wheel open — always reveal Convert and Merge inner categories first.",
+      "Don't trigger a conversion or merge when releasing in the center dead-zone or over an inner category wedge; only releasing on an outer sub-menu option executes an action.",
+      "Don't add a cursor pointer line, tether, or trailing dot inside the wheel.",
+      "Don't wrap labels onto multiple lines or load remote fonts, stylesheets, or CDN icons at runtime."
+    ]
+  }
+}
