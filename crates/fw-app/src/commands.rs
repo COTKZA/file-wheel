@@ -4,10 +4,12 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use base64::Engine as _;
 use fw_converter::{
-    compress_with_options, convert_batch_with_options, extract_archive_with_password,
-    is_pdf_document, is_rar_creation_available, is_supported_archive, is_svg_file,
-    merge_to_pdf_with_options, merge_to_zip_with_options, sanitize_archive_stem, ArchiveFormat,
-    CompressOptions, ConvertError, ConvertOptions, ImageFormat, ResizePreset,
+    compress_with_options, convert_batch_with_options, execute_batch_rename,
+    extract_archive_with_password, is_pdf_document, is_rar_creation_available,
+    is_supported_archive, is_svg_file, merge_to_pdf_with_options, merge_to_zip_with_options,
+    preview_batch_rename, sanitize_archive_stem, undo_batch_rename, ArchiveFormat, CompressOptions,
+    ConvertError, ConvertOptions, ImageFormat, NumberPosition, NumberingOptions, RenameCase,
+    RenameOptions, ResizePreset,
 };
 use minisign_verify::{PublicKey, Signature};
 use serde::{Deserialize, Serialize};
@@ -32,7 +34,7 @@ pub enum WheelCategory {
     Resize,
     Merge,
     Archive,
-    Privacy,
+    Tools,
     Extract,
     Pdf,
 }
@@ -41,10 +43,10 @@ impl WheelCategory {
     pub const fn id(self) -> &'static str {
         match self {
             Self::Convert => "convert",
-            Self::Resize => "resize",
+            Self::Resize => "edit",
             Self::Merge => "merge",
             Self::Archive => "archive",
-            Self::Privacy => "privacy",
+            Self::Tools => "tools",
             Self::Extract => "extract",
             Self::Pdf => "pdf",
         }
@@ -53,10 +55,10 @@ impl WheelCategory {
     pub const fn label(self) -> &'static str {
         match self {
             Self::Convert => "Convert",
-            Self::Resize => "Resize",
+            Self::Resize => "Edit",
             Self::Merge => "Merge",
             Self::Archive => "Archive",
-            Self::Privacy => "Privacy",
+            Self::Tools => "Tools",
             Self::Extract => "Extract",
             Self::Pdf => "PDF",
         }
@@ -68,27 +70,37 @@ impl WheelCategory {
 pub enum WheelAction {
     Convert(ImageFormat),
     Resize(ResizePreset),
+    RotateImage90,
     StripExif,
     MergePdf,
     MergePdfs,
     MergeZip,
     CompressDialog,
     SplitPdf,
+    RotatePdf90,
     ExtractToFolder,
     ExtractHere,
     ExtractTo,
+    CopyImage,
+    CopyPath,
+    CopySha256,
+    BatchRenameDialog,
 }
 
 impl WheelAction {
     pub const fn category(self) -> WheelCategory {
         match self {
             Self::Convert(_) => WheelCategory::Convert,
-            Self::Resize(_) => WheelCategory::Resize,
-            Self::StripExif => WheelCategory::Privacy,
+            Self::Resize(_) | Self::RotateImage90 => WheelCategory::Resize,
+            Self::StripExif
+            | Self::CopyImage
+            | Self::CopyPath
+            | Self::CopySha256
+            | Self::BatchRenameDialog => WheelCategory::Tools,
             Self::MergePdf | Self::MergePdfs | Self::MergeZip | Self::CompressDialog => {
                 WheelCategory::Merge
             }
-            Self::SplitPdf => WheelCategory::Pdf,
+            Self::SplitPdf | Self::RotatePdf90 => WheelCategory::Pdf,
             Self::ExtractToFolder | Self::ExtractHere | Self::ExtractTo => WheelCategory::Extract,
         }
     }
@@ -97,15 +109,21 @@ impl WheelAction {
         match self {
             Self::Convert(fmt) => fmt.extension(),
             Self::Resize(preset) => preset.id(),
+            Self::RotateImage90 => "rotate-90",
             Self::StripExif => "strip-exif",
             Self::MergePdf => "merge-pdf",
             Self::MergePdfs => "merge-pdfs",
             Self::MergeZip => "merge-zip",
             Self::CompressDialog => "compress-dialog",
             Self::SplitPdf => "split-pdf",
+            Self::RotatePdf90 => "rotate-pdf-90",
             Self::ExtractToFolder => "extract-folder",
             Self::ExtractHere => "extract-here",
             Self::ExtractTo => "extract-to",
+            Self::CopyImage => "copy-image",
+            Self::CopyPath => "copy-path",
+            Self::CopySha256 => "copy-sha256",
+            Self::BatchRenameDialog => "batch-rename",
         }
     }
 
@@ -113,6 +131,7 @@ impl WheelAction {
         match self {
             Self::Convert(fmt) => fmt.label(),
             Self::Resize(preset) => preset.label(),
+            Self::RotateImage90 | Self::RotatePdf90 => "Rotate 90°",
             Self::StripExif => "Strip EXIF",
             Self::MergePdf | Self::MergePdfs => "Merge PDF",
             Self::MergeZip => "ZIP Here",
@@ -121,6 +140,10 @@ impl WheelAction {
             Self::ExtractToFolder => "To Folder",
             Self::ExtractHere => "Extract Here",
             Self::ExtractTo => "Extract To…",
+            Self::CopyImage => "Copy Image",
+            Self::CopyPath => "Copy Path",
+            Self::CopySha256 => "SHA-256",
+            Self::BatchRenameDialog => "Rename…",
         }
     }
 
@@ -128,6 +151,7 @@ impl WheelAction {
         match self {
             Self::Convert(fmt) => format!(".{}", fmt.extension()),
             Self::Resize(preset) => preset.suffix().to_string(),
+            Self::RotateImage90 | Self::RotatePdf90 => "_rot90".to_string(),
             Self::StripExif => "_clean".to_string(),
             Self::MergePdf | Self::MergePdfs => ".pdf".to_string(),
             Self::MergeZip => ".zip".to_string(),
@@ -136,6 +160,9 @@ impl WheelAction {
             Self::ExtractToFolder => "folder".to_string(),
             Self::ExtractHere => "here".to_string(),
             Self::ExtractTo => "pick".to_string(),
+            Self::CopyImage | Self::CopyPath => "clip".to_string(),
+            Self::CopySha256 => "hash".to_string(),
+            Self::BatchRenameDialog => "rename".to_string(),
         }
     }
 }
@@ -236,6 +263,7 @@ pub struct ToastPayload {
     pub reveal_path: Option<String>,
     pub persistent: bool,
     pub action: Option<String>,
+    pub undoable: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -353,78 +381,58 @@ pub fn available_category_slots(
             .into_iter()
             .map(WheelAction::Convert)
             .collect();
-        let resize_actions: Vec<WheelAction> = ResizePreset::ALL
+        let mut edit_actions: Vec<WheelAction> = ResizePreset::ALL
             .into_iter()
             .map(WheelAction::Resize)
             .collect();
+        edit_actions.push(WheelAction::RotateImage90);
         let has_raster = image_files.iter().any(|p| !is_svg_file(p));
 
-        if has_raster {
-            return vec![
-                WheelCategorySlot {
-                    category: WheelCategory::Resize,
-                    actions: resize_actions,
-                    center_angle_rad: -PI / 2.0,
-                    inner_start_rad: -3.0 * PI / 4.0,
-                    inner_end_rad: -PI / 4.0,
-                    fan_span_rad: 120.0 * DEG,
-                    fan_clockwise: true,
-                    hint: "Slide up",
-                },
-                WheelCategorySlot {
-                    category: WheelCategory::Convert,
-                    actions: convert_actions,
-                    center_angle_rad: PI,
-                    inner_start_rad: 3.0 * PI / 4.0,
-                    inner_end_rad: 5.0 * PI / 4.0,
-                    fan_span_rad: 156.0 * DEG,
-                    fan_clockwise: false,
-                    hint: "Slide left",
-                },
-                WheelCategorySlot {
-                    category: WheelCategory::Merge,
-                    actions: vec![
-                        WheelAction::MergePdf,
-                        WheelAction::MergeZip,
-                        WheelAction::CompressDialog,
-                    ],
-                    center_angle_rad: 0.0,
-                    inner_start_rad: -PI / 4.0,
-                    inner_end_rad: PI / 4.0,
-                    fan_span_rad: 120.0 * DEG,
-                    fan_clockwise: true,
-                    hint: "Slide right",
-                },
-                WheelCategorySlot {
-                    category: WheelCategory::Privacy,
-                    actions: vec![WheelAction::StripExif],
-                    center_angle_rad: PI / 2.0,
-                    inner_start_rad: PI / 4.0,
-                    inner_end_rad: 3.0 * PI / 4.0,
-                    fan_span_rad: 84.0 * DEG,
-                    fan_clockwise: true,
-                    hint: "Slide down",
-                },
-            ];
-        }
+        let tools_actions = if has_raster {
+            if all_files.len() == 1 {
+                vec![
+                    WheelAction::StripExif,
+                    WheelAction::CopyImage,
+                    WheelAction::CopyPath,
+                ]
+            } else {
+                vec![
+                    WheelAction::StripExif,
+                    WheelAction::BatchRenameDialog,
+                    WheelAction::CopyPath,
+                ]
+            }
+        } else if all_files.len() == 1 {
+            vec![
+                WheelAction::CopyImage,
+                WheelAction::CopyPath,
+                WheelAction::CopySha256,
+            ]
+        } else {
+            vec![
+                WheelAction::BatchRenameDialog,
+                WheelAction::CopyPath,
+                WheelAction::CopySha256,
+            ]
+        };
 
         return vec![
             WheelCategorySlot {
                 category: WheelCategory::Resize,
-                actions: resize_actions,
+                actions: edit_actions,
                 center_angle_rad: -PI / 2.0,
-                inner_start_rad: -5.0 * PI / 6.0,
-                inner_end_rad: -PI / 6.0,
-                fan_span_rad: 120.0 * DEG,
+                inner_start_rad: -3.0 * PI / 4.0,
+                inner_end_rad: -PI / 4.0,
+                fan_span_rad: 140.0 * DEG,
                 fan_clockwise: true,
                 hint: "Slide up",
             },
             WheelCategorySlot {
                 category: WheelCategory::Convert,
                 actions: convert_actions,
-                center_angle_rad: 5.0 * PI / 6.0,
-                inner_start_rad: PI / 2.0,
-                inner_end_rad: 7.0 * PI / 6.0,
+                center_angle_rad: PI,
+                inner_start_rad: 3.0 * PI / 4.0,
+                inner_end_rad: 5.0 * PI / 4.0,
                 fan_span_rad: 156.0 * DEG,
                 fan_clockwise: false,
                 hint: "Slide left",
@@ -436,28 +444,50 @@ pub fn available_category_slots(
                     WheelAction::MergeZip,
                     WheelAction::CompressDialog,
                 ],
-                center_angle_rad: PI / 6.0,
-                inner_start_rad: -PI / 6.0,
-                inner_end_rad: PI / 2.0,
+                center_angle_rad: 0.0,
+                inner_start_rad: -PI / 4.0,
+                inner_end_rad: PI / 4.0,
                 fan_span_rad: 120.0 * DEG,
                 fan_clockwise: true,
                 hint: "Slide right",
+            },
+            WheelCategorySlot {
+                category: WheelCategory::Tools,
+                actions: tools_actions,
+                center_angle_rad: PI / 2.0,
+                inner_start_rad: PI / 4.0,
+                inner_end_rad: 3.0 * PI / 4.0,
+                fan_span_rad: 120.0 * DEG,
+                fan_clockwise: true,
+                hint: "Slide down",
             },
         ];
     }
 
     if !pdf_files.is_empty() {
         if all_files.len() == 1 {
-            return vec![WheelCategorySlot {
-                category: WheelCategory::Pdf,
-                actions: vec![WheelAction::SplitPdf],
-                center_angle_rad: 0.0,
-                inner_start_rad: -PI / 2.0,
-                inner_end_rad: PI / 2.0,
-                fan_span_rad: 84.0 * DEG,
-                fan_clockwise: true,
-                hint: "Slide right",
-            }];
+            return vec![
+                WheelCategorySlot {
+                    category: WheelCategory::Pdf,
+                    actions: vec![WheelAction::SplitPdf, WheelAction::RotatePdf90],
+                    center_angle_rad: PI,
+                    inner_start_rad: PI / 2.0,
+                    inner_end_rad: 1.5 * PI,
+                    fan_span_rad: 104.0 * DEG,
+                    fan_clockwise: false,
+                    hint: "Slide left",
+                },
+                WheelCategorySlot {
+                    category: WheelCategory::Tools,
+                    actions: vec![WheelAction::CopyPath, WheelAction::CopySha256],
+                    center_angle_rad: 0.0,
+                    inner_start_rad: -PI / 2.0,
+                    inner_end_rad: PI / 2.0,
+                    fan_span_rad: 104.0 * DEG,
+                    fan_clockwise: true,
+                    hint: "Slide right",
+                },
+            ];
         }
 
         let (right_cat, merge_actions, merge_span) = if pdf_files.len() >= 2 {
@@ -481,19 +511,33 @@ pub fn available_category_slots(
         return vec![
             WheelCategorySlot {
                 category: WheelCategory::Pdf,
-                actions: vec![WheelAction::SplitPdf],
-                center_angle_rad: PI,
+                actions: vec![WheelAction::SplitPdf, WheelAction::RotatePdf90],
+                center_angle_rad: -PI / 2.0,
+                inner_start_rad: -5.0 * PI / 6.0,
+                inner_end_rad: -PI / 6.0,
+                fan_span_rad: 104.0 * DEG,
+                fan_clockwise: true,
+                hint: "Slide up",
+            },
+            WheelCategorySlot {
+                category: WheelCategory::Tools,
+                actions: vec![
+                    WheelAction::BatchRenameDialog,
+                    WheelAction::CopyPath,
+                    WheelAction::CopySha256,
+                ],
+                center_angle_rad: 5.0 * PI / 6.0,
                 inner_start_rad: PI / 2.0,
-                inner_end_rad: 1.5 * PI,
-                fan_span_rad: 84.0 * DEG,
+                inner_end_rad: 7.0 * PI / 6.0,
+                fan_span_rad: 120.0 * DEG,
                 fan_clockwise: false,
                 hint: "Slide left",
             },
             WheelCategorySlot {
                 category: right_cat,
                 actions: merge_actions,
-                center_angle_rad: 0.0,
-                inner_start_rad: -PI / 2.0,
+                center_angle_rad: PI / 6.0,
+                inner_start_rad: -PI / 6.0,
                 inner_end_rad: PI / 2.0,
                 fan_span_rad: merge_span,
                 fan_clockwise: true,
@@ -504,20 +548,32 @@ pub fn available_category_slots(
 
     if !zip_files.is_empty() {
         if all_files.len() == 1 {
-            return vec![WheelCategorySlot {
-                category: WheelCategory::Extract,
-                actions: vec![
-                    WheelAction::ExtractToFolder,
-                    WheelAction::ExtractHere,
-                    WheelAction::ExtractTo,
-                ],
-                center_angle_rad: 0.0,
-                inner_start_rad: -PI / 2.0,
-                inner_end_rad: PI / 2.0,
-                fan_span_rad: 120.0 * DEG,
-                fan_clockwise: true,
-                hint: "Slide right",
-            }];
+            return vec![
+                WheelCategorySlot {
+                    category: WheelCategory::Extract,
+                    actions: vec![
+                        WheelAction::ExtractToFolder,
+                        WheelAction::ExtractHere,
+                        WheelAction::ExtractTo,
+                    ],
+                    center_angle_rad: PI,
+                    inner_start_rad: PI / 2.0,
+                    inner_end_rad: 1.5 * PI,
+                    fan_span_rad: 120.0 * DEG,
+                    fan_clockwise: false,
+                    hint: "Slide left",
+                },
+                WheelCategorySlot {
+                    category: WheelCategory::Tools,
+                    actions: vec![WheelAction::CopyPath, WheelAction::CopySha256],
+                    center_angle_rad: 0.0,
+                    inner_start_rad: -PI / 2.0,
+                    inner_end_rad: PI / 2.0,
+                    fan_span_rad: 104.0 * DEG,
+                    fan_clockwise: true,
+                    hint: "Slide right",
+                },
+            ];
         }
         return vec![
             WheelCategorySlot {
@@ -527,10 +583,64 @@ pub fn available_category_slots(
                     WheelAction::ExtractHere,
                     WheelAction::ExtractTo,
                 ],
+                center_angle_rad: -PI / 2.0,
+                inner_start_rad: -5.0 * PI / 6.0,
+                inner_end_rad: -PI / 6.0,
+                fan_span_rad: 120.0 * DEG,
+                fan_clockwise: true,
+                hint: "Slide up",
+            },
+            WheelCategorySlot {
+                category: WheelCategory::Tools,
+                actions: vec![
+                    WheelAction::BatchRenameDialog,
+                    WheelAction::CopyPath,
+                    WheelAction::CopySha256,
+                ],
+                center_angle_rad: 5.0 * PI / 6.0,
+                inner_start_rad: PI / 2.0,
+                inner_end_rad: 7.0 * PI / 6.0,
+                fan_span_rad: 120.0 * DEG,
+                fan_clockwise: false,
+                hint: "Slide left",
+            },
+            WheelCategorySlot {
+                category: WheelCategory::Archive,
+                actions: vec![WheelAction::MergeZip, WheelAction::CompressDialog],
+                center_angle_rad: PI / 6.0,
+                inner_start_rad: -PI / 6.0,
+                inner_end_rad: PI / 2.0,
+                fan_span_rad: 104.0 * DEG,
+                fan_clockwise: true,
+                hint: "Slide right",
+            },
+        ];
+    }
+
+    // Option A: open Tools + Archive for single generic files, folders, and multi-selections.
+    if !all_files.is_empty() {
+        let mut tools_actions = Vec::with_capacity(3);
+        if all_files.len() >= 2 {
+            tools_actions.push(WheelAction::BatchRenameDialog);
+        }
+        tools_actions.push(WheelAction::CopyPath);
+        if all_files.iter().any(|p| p.is_file()) {
+            tools_actions.push(WheelAction::CopySha256);
+        }
+        let tools_span = match tools_actions.len() {
+            3 => 120.0 * DEG,
+            2 => 104.0 * DEG,
+            _ => 84.0 * DEG,
+        };
+
+        return vec![
+            WheelCategorySlot {
+                category: WheelCategory::Tools,
+                actions: tools_actions,
                 center_angle_rad: PI,
                 inner_start_rad: PI / 2.0,
                 inner_end_rad: 1.5 * PI,
-                fan_span_rad: 120.0 * DEG,
+                fan_span_rad: tools_span,
                 fan_clockwise: false,
                 hint: "Slide left",
             },
@@ -545,19 +655,6 @@ pub fn available_category_slots(
                 hint: "Slide right",
             },
         ];
-    }
-
-    if has_any_directory(all_files) || all_files.len() >= 2 {
-        return vec![WheelCategorySlot {
-            category: WheelCategory::Archive,
-            actions: vec![WheelAction::MergeZip, WheelAction::CompressDialog],
-            center_angle_rad: 0.0,
-            inner_start_rad: -PI / 2.0,
-            inner_end_rad: PI / 2.0,
-            fan_span_rad: 104.0 * DEG,
-            fan_clockwise: true,
-            hint: "Slide right",
-        }];
     }
 
     Vec::new()
@@ -1375,6 +1472,7 @@ pub fn submit_compress_dialog<R: Runtime>(
                     reveal_path: Some(out_path.to_string_lossy().into_owned()),
                     persistent: false,
                     action: None,
+                undoable: false,
                 }
             }
             Err(err) => ToastPayload {
@@ -1385,6 +1483,7 @@ pub fn submit_compress_dialog<R: Runtime>(
                 reveal_path: None,
                 persistent: false,
                 action: None,
+                undoable: false,
             },
         };
         crate::record_recent_from_toast(&worker_app, &payload);
@@ -1469,6 +1568,7 @@ pub async fn submit_unlock_dialog<R: Runtime>(
                 reveal_path: Some(report.output_dir.to_string_lossy().into_owned()),
                 persistent: false,
                 action: None,
+                undoable: false,
             };
             crate::record_recent_from_toast(&app, &payload);
             crate::show_toast(&app, payload);
@@ -1525,6 +1625,241 @@ pub fn drag_archive_dialog<R: Runtime>(app: AppHandle<R>) {
     }
 }
 
+/// Serializable Batch Rename options sent from `rename.html`.
+#[derive(Debug, Clone, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct RenameOptionsDto {
+    pub find: String,
+    pub replace: String,
+    pub ignore_case: bool,
+    pub prefix: String,
+    pub suffix: String,
+    pub case_mode: String,
+    pub numbering_enabled: bool,
+    pub number_start: u32,
+    pub number_padding: u8,
+    pub number_position: String,
+    pub number_separator: String,
+    pub replace_stem: bool,
+}
+
+impl RenameOptionsDto {
+    fn to_core(&self) -> RenameOptions {
+        let numbering = if self.numbering_enabled {
+            Some(NumberingOptions {
+                start: self.number_start,
+                padding: self.number_padding.clamp(1, 6),
+                position: NumberPosition::from_str_lossy(&self.number_position),
+                separator: self.number_separator.clone(),
+                replace_stem: self.replace_stem,
+            })
+        } else {
+            None
+        };
+        RenameOptions {
+            find: self.find.clone(),
+            replace: self.replace.clone(),
+            ignore_case: self.ignore_case,
+            prefix: self.prefix.clone(),
+            suffix: self.suffix.clone(),
+            case_mode: RenameCase::from_str_lossy(&self.case_mode),
+            numbering,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RenamePreviewEntryDto {
+    pub original_name: String,
+    pub new_name: String,
+    pub changed: bool,
+    pub conflict: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RenameDialogStateDto {
+    pub item_count: usize,
+    pub items: Vec<RenamePreviewEntryDto>,
+    pub theme: String,
+}
+
+/// Return initial state for the **Batch Rename** dialog window.
+#[tauri::command]
+pub fn get_rename_dialog_state<R: Runtime>(app: AppHandle<R>) -> RenameDialogStateDto {
+    let (inputs, theme) = app
+        .try_state::<std::sync::Mutex<crate::state::AppState>>()
+        .and_then(|s| {
+            s.lock()
+                .ok()
+                .map(|g| (g.pending_rename_inputs.clone(), g.settings.theme.as_str().to_string()))
+        })
+        .unwrap_or_else(|| (Vec::new(), "system".to_string()));
+
+    let preview = preview_batch_rename(&inputs, &RenameOptions::default());
+    let items = preview
+        .into_iter()
+        .map(|e| RenamePreviewEntryDto {
+            original_name: e.original_name,
+            new_name: e.new_name,
+            changed: e.changed,
+            conflict: e.conflict,
+        })
+        .collect();
+
+    RenameDialogStateDto {
+        item_count: inputs.len(),
+        items,
+        theme,
+    }
+}
+
+/// Compute live Batch Rename preview rows from the Rust engine.
+#[tauri::command]
+pub fn preview_rename_dialog<R: Runtime>(
+    app: AppHandle<R>,
+    options: RenameOptionsDto,
+) -> Vec<RenamePreviewEntryDto> {
+    let inputs = app
+        .try_state::<std::sync::Mutex<crate::state::AppState>>()
+        .and_then(|s| s.lock().ok().map(|g| g.pending_rename_inputs.clone()))
+        .unwrap_or_default();
+
+    preview_batch_rename(&inputs, &options.to_core())
+        .into_iter()
+        .map(|e| RenamePreviewEntryDto {
+            original_name: e.original_name,
+            new_name: e.new_name,
+            changed: e.changed,
+            conflict: e.conflict,
+        })
+        .collect()
+}
+
+/// Validate and execute the pending Batch Rename operation, saving a 1-step Undo record.
+#[tauri::command]
+pub async fn submit_rename_dialog<R: Runtime>(
+    app: AppHandle<R>,
+    options: RenameOptionsDto,
+) -> Result<(), String> {
+    let inputs = app
+        .try_state::<std::sync::Mutex<crate::state::AppState>>()
+        .and_then(|s| s.lock().ok().map(|g| g.pending_rename_inputs.clone()))
+        .unwrap_or_default();
+
+    if inputs.is_empty() {
+        return Err("No items selected to rename.".to_string());
+    }
+
+    let core_opts = options.to_core();
+    let preview = preview_batch_rename(&inputs, &core_opts);
+    if let Some(conflict) = preview.iter().find_map(|e| e.conflict.as_deref()) {
+        return Err(conflict.to_string());
+    }
+    let changed_count = preview.iter().filter(|e| e.changed).count();
+    if changed_count == 0 {
+        return Err("No filenames would change.".to_string());
+    }
+
+    let records = tauri::async_runtime::spawn_blocking(move || execute_batch_rename(&preview))
+        .await
+        .map_err(|e| format!("Rename task failed: {e}"))?
+        .map_err(|e| e.to_string())?;
+
+    let first_new_path = records.first().map(|r| r.to.to_string_lossy().into_owned());
+    let first_name = records
+        .first()
+        .and_then(|r| r.to.file_name())
+        .and_then(|n| n.to_str())
+        .unwrap_or("renamed file")
+        .to_string();
+    let count = records.len();
+
+    if let Some(state) = app.try_state::<std::sync::Mutex<crate::state::AppState>>() {
+        if let Ok(mut guard) = state.lock() {
+            guard.pending_rename_inputs.clear();
+            guard.last_rename_undo = Some(records);
+        }
+    }
+    if let Some(win) = app.get_webview_window("rename") {
+        let _ = win.hide();
+    }
+
+    let word = if count == 1 { "item" } else { "items" };
+    let payload = ToastPayload {
+        kind: "success".to_string(),
+        title: format!("Renamed {count} {word}"),
+        detail: if count == 1 {
+            first_name
+        } else {
+            format!("{first_name} (+{} more)", count - 1)
+        },
+        theme: String::new(),
+        reveal_path: first_new_path,
+        persistent: false,
+        action: None,
+        undoable: true,
+    };
+    crate::record_recent_from_toast(&app, &payload);
+    crate::show_toast(&app, payload);
+    Ok(())
+}
+
+/// Revert the most recent Batch Rename operation using the stored 1-step Undo record.
+#[tauri::command]
+pub async fn undo_last_rename<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
+    let records = app
+        .try_state::<std::sync::Mutex<crate::state::AppState>>()
+        .and_then(|s| s.lock().ok().and_then(|mut g| g.last_rename_undo.take()));
+
+    let Some(records) = records else {
+        return Err("Nothing to undo.".to_string());
+    };
+
+    let restored = tauri::async_runtime::spawn_blocking(move || undo_batch_rename(&records))
+        .await
+        .map_err(|e| format!("Undo task failed: {e}"))?
+        .map_err(|e| e.to_string())?;
+
+    let word = if restored == 1 { "item" } else { "items" };
+    crate::show_toast(
+        &app,
+        ToastPayload {
+            kind: "success".to_string(),
+            title: "Rename undone".to_string(),
+            detail: format!("Restored {restored} {word}"),
+            theme: String::new(),
+            reveal_path: None,
+            persistent: false,
+            action: None,
+            undoable: false,
+        },
+    );
+    Ok(())
+}
+
+/// Clear pending Batch Rename selection and hide the dialog window.
+#[tauri::command]
+pub fn close_rename_dialog<R: Runtime>(app: AppHandle<R>) {
+    if let Some(state) = app.try_state::<std::sync::Mutex<crate::state::AppState>>() {
+        if let Ok(mut guard) = state.lock() {
+            guard.pending_rename_inputs.clear();
+        }
+    }
+    if let Some(win) = app.get_webview_window("rename") {
+        let _ = win.hide();
+    }
+}
+
+/// Begin dragging the frameless Batch Rename dialog window.
+#[tauri::command]
+pub fn drag_rename_dialog<R: Runtime>(app: AppHandle<R>) {
+    if let Some(win) = app.get_webview_window("rename") {
+        let _ = win.start_dragging();
+    }
+}
+
 /// Called by the Toast WebView once its fade-out animation completes.
 #[tauri::command]
 pub fn hide_toast<R: Runtime>(app: AppHandle<R>) {
@@ -1571,9 +1906,21 @@ mod tests {
 
     #[test]
     fn archive_and_folder_slots_include_extract_to_and_compress_dialog() {
-        let zip_file = vec![PathBuf::from(r"C:\Temp\sample.zip")];
+        let dir = std::env::temp_dir().join("fw_app_commands_slots_test");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let zip_path = dir.join("sample.zip");
+        let a_txt = dir.join("a.txt");
+        let b_txt = dir.join("b.txt");
+        let exe_path = dir.join("setup.exe");
+        for p in [&zip_path, &a_txt, &b_txt, &exe_path] {
+            std::fs::write(p, b"demo").unwrap();
+        }
+
+        let zip_file = vec![zip_path];
         let single_zip = available_category_slots(&zip_file, &[], &zip_file, &[]);
-        assert_eq!(single_zip.len(), 1);
+        assert_eq!(single_zip.len(), 2);
         assert_eq!(single_zip[0].category, WheelCategory::Extract);
         assert_eq!(
             single_zip[0].actions,
@@ -1583,20 +1930,45 @@ mod tests {
                 WheelAction::ExtractTo
             ]
         );
+        assert_eq!(single_zip[1].category, WheelCategory::Tools);
+        assert_eq!(
+            single_zip[1].actions,
+            vec![WheelAction::CopyPath, WheelAction::CopySha256]
+        );
 
-        let two_files = vec![
-            PathBuf::from(r"C:\Temp\a.txt"),
-            PathBuf::from(r"C:\Temp\b.txt"),
-        ];
+        let two_files = vec![a_txt, b_txt];
         let merge_only = available_category_slots(&two_files, &[], &[], &[]);
-        assert_eq!(merge_only.len(), 1);
-        assert_eq!(merge_only[0].category, WheelCategory::Archive);
+        assert_eq!(merge_only.len(), 2);
+        assert_eq!(merge_only[0].category, WheelCategory::Tools);
         assert_eq!(
             merge_only[0].actions,
+            vec![
+                WheelAction::BatchRenameDialog,
+                WheelAction::CopyPath,
+                WheelAction::CopySha256
+            ]
+        );
+        assert_eq!(merge_only[1].category, WheelCategory::Archive);
+        assert_eq!(
+            merge_only[1].actions,
             vec![WheelAction::MergeZip, WheelAction::CompressDialog]
         );
         assert_eq!(WheelAction::MergeZip.label(), "ZIP Here");
         assert_eq!(WheelAction::CompressDialog.label(), "Compress…");
         assert_eq!(WheelAction::ExtractTo.label(), "Extract To…");
+        assert_eq!(WheelAction::BatchRenameDialog.label(), "Rename…");
+
+        // Option A: single generic file opens Tools + Archive.
+        let single_exe = vec![exe_path];
+        let single_generic = available_category_slots(&single_exe, &[], &[], &[]);
+        assert_eq!(single_generic.len(), 2);
+        assert_eq!(single_generic[0].category, WheelCategory::Tools);
+        assert_eq!(
+            single_generic[0].actions,
+            vec![WheelAction::CopyPath, WheelAction::CopySha256]
+        );
+        assert_eq!(single_generic[1].category, WheelCategory::Archive);
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

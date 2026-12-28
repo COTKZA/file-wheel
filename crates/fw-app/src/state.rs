@@ -274,6 +274,8 @@ pub struct AppState {
     pub category_slots: Vec<WheelCategorySlot>,
     pub recent_history: Vec<RecentItem>,
     pub pending_archive_dialog: Option<PendingArchiveDialog>,
+    pub pending_rename_inputs: Vec<PathBuf>,
+    pub last_rename_undo: Option<Vec<fw_converter::RenameRecord>>,
     pub last_wheel_point: Option<(i32, i32)>,
     pub click_pos: Option<(i32, i32)>,
     pub origin_pos: Option<(i32, i32)>,
@@ -760,7 +762,7 @@ mod tests {
                 hint: "Slide right",
             },
             WheelCategorySlot {
-                category: WheelCategory::Privacy,
+                category: WheelCategory::Tools,
                 actions: vec![WheelAction::StripExif],
                 center_angle_rad: PI / 2.0,
                 inner_start_rad: PI / 4.0,
@@ -772,11 +774,11 @@ mod tests {
         ];
 
         let down_inner = resolve_radial_hover(0.0, 90.0, &slots, WheelHoverState::default());
-        assert_eq!(down_inner.active_category, Some(WheelCategory::Privacy));
+        assert_eq!(down_inner.active_category, Some(WheelCategory::Tools));
         assert_eq!(down_inner.hovered_sub_index, None);
 
         let down_outer = resolve_radial_hover(0.0, 180.0, &slots, down_inner);
-        assert_eq!(down_outer.active_category, Some(WheelCategory::Privacy));
+        assert_eq!(down_outer.active_category, Some(WheelCategory::Tools));
         assert_eq!(down_outer.hovered_sub_index, Some(0));
 
         // Diagonal sweep into upper-left corner of Convert (240° = -120°) stays locked on Convert.

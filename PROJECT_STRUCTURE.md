@@ -31,10 +31,10 @@ file-wheel/
 │       ├── settings-preview.png       # README preview of the solid monochrome Settings window
 │       └── wheel-preview.png          # README preview of the 3-category Liquid Glass radial wheel
 ├── crates/                            # All workspace crates
-    ├── fw-converter/                  # Pure Rust library: offline image conversion, SVG rasterization, resizing, metadata stripping, PDF tools, ZIP/7Z & optional RAR archiving
-    │   ├── Cargo.toml                 # Crate manifest (pure-Rust `image` v0.25, `lopdf` v0.34, `resvg` v0.45, `zip` v9, `sevenz-rust2` v0.30, `flate2`, `crc32fast`)
+    ├── fw-converter/                  # Pure Rust library: offline image conversion, SVG rasterization, resizing, rotating, metadata stripping, PDF tools, ZIP/7Z & optional RAR, Batch Rename & SHA-256
+    │   ├── Cargo.toml                 # Crate manifest (pure-Rust `image` v0.25, `lopdf` v0.34, `resvg` v0.45, `zip` v9, `sevenz-rust2` v0.30, `sha2` v0.11, `flate2`, `crc32fast`)
     │   ├── src/
-    │   │   ├── lib.rs                 # Public API re-exports (`convert_*`, `resize_*`, `strip_metadata_*`, `merge_pdfs_*`, `split_pdf_*`, `compress_with_options`, `extract_archive_with_password`, `merge_*`, `sanitize_archive_stem`, `is_svg_file`, `is_pdf_document`, `is_supported_archive`)
+    │   │   ├── lib.rs                 # Public API re-exports (`convert_*`, `resize_*`, `rotate_*`, `strip_metadata_*`, `merge_pdfs_*`, `split_pdf_*`, `compress_with_options`, `extract_archive_with_password`, `preview_batch_rename`, `execute_batch_rename`, `undo_batch_rename`, `sha256_*`, `decode_image_for_clipboard`, ...)
     │   │   ├── error.rs               # `ConvertError` enum (including `PasswordRequired` and `InvalidPassword`)
     │   │   ├── imaging.rs             # EXIF auto-orient image decoder, `resvg` SVG rasterizer & RGBA-to-RGB8 flattening helpers
     │   │   ├── naming.rs              # Non-colliding output filenames (`_1`, `_2`, `_merged`, suffixes), `sanitize_archive_stem`, unique folders & custom output paths
@@ -51,18 +51,25 @@ file-wheel/
     │   │   │   ├── mod.rs             # `merge_to_pdf*` and `merge_to_zip*` orchestration
     │   │   │   ├── pdf.rs             # Single-page & multi-page PDF 1.4 image writer with configurable JPEG quality
     │   │   │   └── zip.rs             # Pure-Rust PKZIP 2.0 archiver with recursive Folder -> ZIP, empty dirs & UTF-8 filenames
+    │   │   ├── hash/                  # Streaming SHA-256 checksum utility
+    │   │   │   └── mod.rs             # `sha256_file_hex` (64 KiB streaming) and parallel `sha256_batch_lines`
     │   │   ├── pdf_tools/             # Real PDF document manipulation category (`lopdf`)
-    │   │   │   └── mod.rs             # `is_pdf_document`, `merge_pdfs_with_options`, and `split_pdf_with_options`
+    │   │   │   └── mod.rs             # `is_pdf_document`, `merge_pdfs_with_options`, `split_pdf_with_options`, and `rotate_pdf_with_options`
     │   │   ├── privacy/               # Image privacy & metadata cleanup category
     │   │   │   └── mod.rs             # `strip_metadata_with_options` (lossless JPEG/PNG stripping + EXIF auto-orient fallback)
-    │   │   └── resize/                # Quick image downscaling category
-    │   │       └── mod.rs             # `ResizePreset` (`50%`, `1920 px`, `1080 px`) with Lanczos3, vector-sharp SVG & no-upscale guard
+    │   │   ├── rename/                # Safe Batch Rename & 1-step Undo category
+    │   │   │   └── mod.rs             # `preview_batch_rename`, two-phase `execute_batch_rename`, and `undo_batch_rename`
+    │   │   ├── resize/                # Quick image downscaling category
+    │   │   │   └── mod.rs             # `ResizePreset` (`50%`, `1920 px`, `1080 px`) with Lanczos3, vector-sharp SVG & no-upscale guard
+    │   │   └── rotate/                # Quick orthogonal image rotation category
+    │   │       └── mod.rs             # `RotateDirection` & `rotate_image_with_options` (EXIF auto-orient + SVG/raster)
     │   └── tests/
     │       └── converter_tests.rs     # Integration tests covering formats, quality, resize, Folder->ZIP, PDF merge/split, EXIF/strip, SVG & ZIP security
     ├── fw-win32/                      # Windows API library: hooks, Explorer/Desktop Shell COM, single-instance, Recycle Bin & startup registry
     │   ├── Cargo.toml                 # Crate manifest (`windows` v0.58)
     │   └── src/
     │       ├── lib.rs                 # Public API of `fw-win32`
+    │       ├── clipboard.rs           # Native Win32 clipboard helpers (`CF_UNICODETEXT` and dual `"PNG"` + `CF_DIB` image copy)
     │       ├── error.rs               # `Win32Error` enum
     │       ├── hook.rs                # `WH_MOUSE_LL` (live adjustable hold delay) & `WH_KEYBOARD_LL` (`Esc` cancel)
     │       ├── recycle.rs             # Moves files silently to the Windows Recycle Bin (`SHFileOperationW` + `FOF_ALLOWUNDO`)
@@ -72,9 +79,9 @@ file-wheel/
     └── fw-app/                        # Tauri v2 desktop app: Overlay Window, Toast, System Tray & NSIS Installer
         ├── build.rs                   # Tauri build script (`tauri_build::build()`)
         ├── Cargo.toml                 # App manifest (`fw-converter`, `fw-win32`, `tauri` v2, dialog, process, updater)
-        ├── tauri.conf.json            # Tauri v2 windows (`wheel`, `toast`, `settings`, `archive`), NSIS `.exe` bundle, and updater config
+        ├── tauri.conf.json            # Tauri v2 windows (`wheel`, `toast`, `settings`, `archive`, `rename`), NSIS `.exe` bundle, and updater config
         ├── capabilities/
-        │   └── default.json           # WebView capabilities for `wheel`, `toast`, `settings`, and `archive` (`core`, `dialog`, `process`, `updater`)
+        │   └── default.json           # WebView capabilities for `wheel`, `toast`, `settings`, `archive`, and `rename` (`core`, `dialog`, `process`, `updater`)
         ├── icons/                     # Application, installer, and tray icon assets
         │   ├── app/                   # App & taskbar icons (`icon.ico`, `icon.png`, `icon-paused.png`, `32x32`..`128x128@2x.png`, `source-icon.png`)
         │   ├── installer/             # Windows NSIS installer branding bitmaps (`nsis-header.bmp`, `nsis-sidebar.bmp`)
@@ -90,12 +97,14 @@ file-wheel/
         └── ui/                        # WebView frontend (HTML / CSS / local SVG icons / vanilla ES modules)
             ├── archive.html           # Solid monochrome Compress Archive & Password Required dialog (`440×548`)
             ├── index.html             # Radial wheel overlay page (`wheel` window) with Liquid Glass SVG defs
+            ├── rename.html            # Solid monochrome Batch Rename dialog (`540×604`) with live preview
             ├── settings.html          # Solid monochrome 4-tab Settings window (`General`, `Output`, `Recent`, `Updates`)
-            ├── toast.html             # Bottom-right Toast notification page (`toast` window)
+            ├── toast.html             # Bottom-right Toast notification page (`toast` window) with inline Undo button
             ├── components/            # UI components and offline monochrome icon registry
             │   ├── archive.js         # Archive dialog controller (name, `.zip`/`.7z`/`.rar` picker, destination, password show/hide & unlock retry)
             │   ├── icons.js           # Offline monochrome SVG icons (aligned with thesvg.org, inheriting `currentColor`)
             │   ├── radial-wheel.js    # Two-ring SVG wheel renderer (primary categories + expandable side sub-menus)
+            │   ├── rename.js          # Batch Rename controller (Find/Replace, Prefix/Suffix, Case, Numbering & live preview)
             │   ├── settings.js        # Settings controller (4 tabs, startup, hold delay, theme, quality, custom folder, Recent history, Updates/rollback & reset)
             │   └── toast.js           # Clickable Toast notification controller with hover-to-pause & File Explorer reveal
             ├── styles/

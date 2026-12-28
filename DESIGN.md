@@ -309,6 +309,12 @@ Dedicated modal utility window sharing the Settings monochrome tokens (`transpar
 - **Compress Archive mode:** custom **File name** input with live extension pill (`.zip` / `.7z` / `.rar`), 3-way **Format** picker (`.zip` **Standard**, `.7z` **Compact**, `.rar` **WinRAR** / disabled **No WinRAR** when `Rar.exe` is absent), **Destination** folder bar with **Browse…** and **Same folder**, and optional **Password** input with show/hide toggle and AES-256 note.
 - **Password Required (Unlock) mode:** displays the archive filename and target folder beside an auto-focused **Password** input with show/hide toggle. Wrong passwords keep the dialog open with inline error feedback for immediate retry. Passwords remain strictly in memory and clear on every open/close.
 
+### Solid Monochrome Batch Rename Dialog (`540×604`, non-Glass)
+Dedicated rules + live preview dialog sharing the Settings/Archive monochrome tokens (`transparent: false`, `decorations: false`, `shadow: true`, `center: true`).
+- **Rules panel:** Find & Replace with `Aa` case-sensitivity toggle, Prefix/Suffix paired with a 4-way letter-case segment (`Keep` / `lower` / `UPPER` / `Title`), and a collapsible **Sequential Numbering** switch (`Start`, `01`/`001` padding, `Suffix`/`Prefix`, `Replace name`).
+- **Live Preview panel:** scrollable `originalName → newName` table driven directly by Rust (`preview_batch_rename`), showing exact change count, highlighting changed names, and disabling **Rename** when conflicts exist.
+- **1-Step Undo Toast:** completing a batch rename displays an inline **`Undo`** button on the bottom-right Toast (`6s`, hover pauses dismissal) to revert every file atomically back to its original name.
+
 ### System Tray Menu & Theme Switcher
 Native Windows Notification Area right-click menu controlling app state and theme selection.
 - **Items:** `Pause` / `Resume`, **`Theme`** submenu (**`System`** checked by default, **`Dark`**, **`Light`**), `Check for Updates`, separator, `Quit`.

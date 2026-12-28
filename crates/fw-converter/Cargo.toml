@@ -13,4 +13,5 @@ lopdf = { version = "0.34", default-features = false, features = ["nom_parser"] 
 rayon = "1"
 resvg = "0.45"
 sevenz-rust2 = { version = "0.30", default-features = false, features = ["compress", "aes256", "util"] }
+sha2 = "0.11"
 zip = { version = "9", default-features = false, features = ["aes-crypto", "deflate-flate2"] }

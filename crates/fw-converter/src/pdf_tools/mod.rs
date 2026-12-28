@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use lopdf::{Dictionary, Document, Object, ObjectId};
 use rayon::prelude::*;
 
-use crate::naming::{unique_dir_in_dir, unique_merged_output_path_in_dir};
+use crate::naming::{reserve_unique_file_path, unique_dir_in_dir, unique_merged_output_path_in_dir};
 use crate::{ConvertError, ConvertOptions};
 
 const INHERITED_PAGE_KEYS: &[&[u8]] = &[b"Resources", b"MediaBox", b"CropBox", b"Rotate"];
@@ -254,4 +254,89 @@ pub fn split_pdf_with_options(
         output_dir,
         page_count: total,
     })
+}
+
+fn resolve_inherited_rotate(doc: &Document, page_dict: &Dictionary) -> i64 {
+    if let Ok(r) = page_dict.get(b"Rotate").and_then(|o| o.as_i64()) {
+        return r;
+    }
+    let mut parent_id = page_dict
+        .get(b"Parent")
+        .ok()
+        .and_then(|o| o.as_reference().ok());
+    let mut depth = 0usize;
+    while let Some(pid) = parent_id {
+        if depth >= 32 {
+            break;
+        }
+        depth += 1;
+        let Ok(parent_dict) = doc.get_object(pid).and_then(|o| o.as_dict()) else {
+            break;
+        };
+        if let Ok(r) = parent_dict.get(b"Rotate").and_then(|o| o.as_i64()) {
+            return r;
+        }
+        parent_id = parent_dict
+            .get(b"Parent")
+            .ok()
+            .and_then(|o| o.as_reference().ok());
+    }
+    0
+}
+
+/// Rotate every page in a `.pdf` document clockwise by `degrees_cw` (e.g. `90`),
+/// saving to a non-colliding suffixed copy (`<name>_rot90.pdf`) without modifying the original.
+pub fn rotate_pdf_with_options(
+    input: &Path,
+    degrees_cw: i64,
+    options: &ConvertOptions,
+) -> Result<PathBuf, ConvertError> {
+    if !input.exists() {
+        return Err(ConvertError::FileNotFound(input.to_path_buf()));
+    }
+
+    let mut doc = Document::load(input)
+        .map_err(|e| ConvertError::Decode(format!("failed to read PDF: {e}")))?;
+    if doc.is_encrypted() {
+        return Err(ConvertError::UnsupportedFormat(
+            "encrypted PDF files are not supported".to_string(),
+        ));
+    }
+
+    let page_ids: Vec<ObjectId> = doc.get_pages().into_values().collect();
+    if page_ids.is_empty() {
+        return Err(ConvertError::Decode("PDF contains no pages".to_string()));
+    }
+
+    for page_id in page_ids {
+        let existing_rot = doc
+            .get_object(page_id)
+            .and_then(|o| o.as_dict())
+            .map(|d| resolve_inherited_rotate(&doc, d))
+            .unwrap_or(0);
+        let new_rot = (existing_rot + degrees_cw).rem_euclid(360);
+        if let Ok(page_dict) = doc.get_object_mut(page_id).and_then(|o| o.as_dict_mut()) {
+            page_dict.set("Rotate", new_rot);
+        }
+    }
+
+    let base_dir = match options.output_dir.as_deref() {
+        Some(custom) => custom,
+        None => input.parent().unwrap_or_else(|| Path::new(".")),
+    };
+    let stem = input
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .filter(|s| !s.is_empty())
+        .unwrap_or("document");
+    let norm = degrees_cw.rem_euclid(360);
+    let candidate = base_dir.join(format!("{stem}_rot{norm}.pdf"));
+    let output = reserve_unique_file_path(&candidate)?;
+
+    if let Err(err) = doc.save(&output) {
+        let _ = fs::remove_file(&output);
+        return Err(ConvertError::Encode(format!("failed to save rotated PDF: {err}")));
+    }
+
+    Ok(output)
 }

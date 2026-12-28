@@ -9,13 +9,15 @@ use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use fw_converter::{
-    convert_file_with_options, extract_archive_with_password, merge_pdfs_with_options,
-    resize_file_with_options, split_pdf_with_options, strip_metadata_with_options, ConvertError,
-    ConvertOptions, ExtractMode,
+    convert_file_with_options, decode_image_for_clipboard, extract_archive_with_password,
+    merge_pdfs_with_options, resize_file_with_options, rotate_image_with_options,
+    rotate_pdf_with_options, sha256_batch_lines, split_pdf_with_options,
+    strip_metadata_with_options, ConvertError, ConvertOptions, ExtractMode, RotateDirection,
 };
 use fw_win32::{
-    acquire_single_instance, get_selected_explorer_files, move_to_recycle_bin, start_mouse_hook,
-    HookConfig, MouseWheelEvent, SingleInstanceOutcome,
+    acquire_single_instance, copy_image_to_clipboard, copy_text_to_clipboard,
+    get_selected_explorer_files, move_to_recycle_bin, start_mouse_hook, HookConfig,
+    MouseWheelEvent, SingleInstanceOutcome,
 };
 use rayon::prelude::*;
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, Runtime};
@@ -93,6 +95,12 @@ pub fn run() {
             commands::submit_unlock_dialog,
             commands::close_archive_dialog,
             commands::drag_archive_dialog,
+            commands::get_rename_dialog_state,
+            commands::preview_rename_dialog,
+            commands::submit_rename_dialog,
+            commands::undo_last_rename,
+            commands::close_rename_dialog,
+            commands::drag_rename_dialog,
             commands::reveal_in_explorer,
             commands::hide_toast
         ])
@@ -109,6 +117,15 @@ pub fn run() {
                 if let Some(state) = window.app_handle().try_state::<Mutex<AppState>>() {
                     if let Ok(mut guard) = state.lock() {
                         guard.pending_archive_dialog = None;
+                    }
+                }
+                let _ = window.hide();
+            }
+            ("rename", tauri::WindowEvent::CloseRequested { api, .. }) => {
+                api.prevent_close();
+                if let Some(state) = window.app_handle().try_state::<Mutex<AppState>>() {
+                    if let Ok(mut guard) = state.lock() {
+                        guard.pending_rename_inputs.clear();
                     }
                 }
                 let _ = window.hide();
@@ -279,6 +296,7 @@ fn spawn_auto_update_checker<R: Runtime>(app: AppHandle<R>) {
                         reveal_path: None,
                         persistent: false,
                         action: Some("open_updates".to_string()),
+            undoable: false,
                     },
                 );
             }
@@ -336,6 +354,17 @@ pub(crate) fn open_archive_dialog_window<R: Runtime>(app: &AppHandle<R>) {
     }
 }
 
+/// Center, show, and focus the **Batch Rename** dialog window.
+pub(crate) fn open_rename_dialog_window<R: Runtime>(app: &AppHandle<R>) {
+    if let Some(win) = app.get_webview_window("rename") {
+        let _ = win.center();
+        let _ = win.unminimize();
+        let _ = win.show();
+        let _ = win.set_focus();
+        let _ = win.emit("rename:open", ());
+    }
+}
+
 fn configure_overlay_windows<R: Runtime>(app: &AppHandle<R>) {
     if let Some(wheel) = app.get_webview_window("wheel") {
         let _ = wheel.set_ignore_cursor_events(true);
@@ -354,6 +383,10 @@ fn configure_overlay_windows<R: Runtime>(app: &AppHandle<R>) {
 
     if let Some(archive) = app.get_webview_window("archive") {
         let _ = archive.hide();
+    }
+
+    if let Some(rename) = app.get_webview_window("rename") {
+        let _ = rename.hide();
     }
 }
 
@@ -756,6 +789,7 @@ fn show_working_toast_throttled<R: Runtime>(
             reveal_path: None,
             persistent: true,
             action: None,
+            undoable: false,
         },
     );
 }
@@ -854,6 +888,7 @@ fn execute_wheel_action<R: Runtime>(
                     reveal_path: ok_paths.first().map(|p| p.to_string_lossy().into_owned()),
                     persistent: false,
                     action: None,
+            undoable: false,
                 }
             } else if !ok_paths.is_empty() {
                 ToastPayload {
@@ -869,6 +904,7 @@ fn execute_wheel_action<R: Runtime>(
                     reveal_path: ok_paths.first().map(|p| p.to_string_lossy().into_owned()),
                     persistent: false,
                     action: None,
+            undoable: false,
                 }
             } else {
                 ToastPayload {
@@ -879,6 +915,7 @@ fn execute_wheel_action<R: Runtime>(
                     reveal_path: None,
                     persistent: false,
                     action: None,
+            undoable: false,
                 }
             }
         }
@@ -944,6 +981,7 @@ fn execute_wheel_action<R: Runtime>(
                     reveal_path: ok_paths.first().map(|p| p.to_string_lossy().into_owned()),
                     persistent: false,
                     action: None,
+            undoable: false,
                 }
             } else if !ok_paths.is_empty() {
                 ToastPayload {
@@ -959,6 +997,7 @@ fn execute_wheel_action<R: Runtime>(
                     reveal_path: ok_paths.first().map(|p| p.to_string_lossy().into_owned()),
                     persistent: false,
                     action: None,
+            undoable: false,
                 }
             } else {
                 ToastPayload {
@@ -969,6 +1008,7 @@ fn execute_wheel_action<R: Runtime>(
                     reveal_path: None,
                     persistent: false,
                     action: None,
+            undoable: false,
                 }
             }
         }
@@ -1030,6 +1070,7 @@ fn execute_wheel_action<R: Runtime>(
                     reveal_path: ok_paths.first().map(|p| p.to_string_lossy().into_owned()),
                     persistent: false,
                     action: None,
+            undoable: false,
                 }
             } else if !ok_paths.is_empty() {
                 ToastPayload {
@@ -1040,6 +1081,7 @@ fn execute_wheel_action<R: Runtime>(
                     reveal_path: ok_paths.first().map(|p| p.to_string_lossy().into_owned()),
                     persistent: false,
                     action: None,
+            undoable: false,
                 }
             } else {
                 ToastPayload {
@@ -1050,6 +1092,7 @@ fn execute_wheel_action<R: Runtime>(
                     reveal_path: None,
                     persistent: false,
                     action: None,
+            undoable: false,
                 }
             }
         }
@@ -1079,6 +1122,7 @@ fn execute_wheel_action<R: Runtime>(
                         reveal_path: Some(out_path.to_string_lossy().into_owned()),
                         persistent: false,
                         action: None,
+            undoable: false,
                     }
                 }
                 Err(err) => ToastPayload {
@@ -1089,6 +1133,7 @@ fn execute_wheel_action<R: Runtime>(
                     reveal_path: None,
                     persistent: false,
                     action: None,
+            undoable: false,
                 },
             }
         }
@@ -1113,6 +1158,7 @@ fn execute_wheel_action<R: Runtime>(
                     reveal_path: Some(out_path.to_string_lossy().into_owned()),
                     persistent: false,
                     action: None,
+            undoable: false,
                 },
                 Err(err) => ToastPayload {
                     kind: "error".to_string(),
@@ -1122,6 +1168,7 @@ fn execute_wheel_action<R: Runtime>(
                     reveal_path: None,
                     persistent: false,
                     action: None,
+            undoable: false,
                 },
             }
         }
@@ -1193,6 +1240,7 @@ fn execute_wheel_action<R: Runtime>(
                     reveal_path: last_dir.map(|d| d.to_string_lossy().into_owned()),
                     persistent: false,
                     action: None,
+            undoable: false,
                 }
             } else if ok_count > 0 {
                 ToastPayload {
@@ -1203,6 +1251,7 @@ fn execute_wheel_action<R: Runtime>(
                     reveal_path: last_dir.map(|d| d.to_string_lossy().into_owned()),
                     persistent: false,
                     action: None,
+            undoable: false,
                 }
             } else {
                 ToastPayload {
@@ -1213,6 +1262,7 @@ fn execute_wheel_action<R: Runtime>(
                     reveal_path: None,
                     persistent: false,
                     action: None,
+            undoable: false,
                 }
             }
         }
@@ -1254,6 +1304,7 @@ fn execute_wheel_action<R: Runtime>(
                         reveal_path: Some(out_path.to_string_lossy().into_owned()),
                         persistent: false,
                         action: None,
+            undoable: false,
                     }
                 }
                 Err(err) => ToastPayload {
@@ -1264,6 +1315,7 @@ fn execute_wheel_action<R: Runtime>(
                     reveal_path: None,
                     persistent: false,
                     action: None,
+            undoable: false,
                 },
             }
         }
@@ -1317,6 +1369,278 @@ fn execute_wheel_action<R: Runtime>(
                 }
             }
             open_archive_dialog_window(app);
+            return None;
+        }
+        WheelAction::RotateImage90 => {
+            let total = images.len();
+            if total >= 2 {
+                show_working_toast(app, "Rotating images", &format!("Rotating 0 of {total}…"));
+            }
+            let done_counter = AtomicUsize::new(0);
+            let results: Vec<_> = images
+                .par_iter()
+                .map(|src| {
+                    let options = ConvertOptions {
+                        quality: settings.output_quality,
+                        output_dir: output_dir_for_source(src, settings),
+                    };
+                    let res = rotate_image_with_options(src, RotateDirection::Cw90, &options)
+                        .map_err(|err| format!("{}: {err}", short_file_name(src)));
+                    if total >= 2 {
+                        let done = done_counter.fetch_add(1, Ordering::Relaxed) + 1;
+                        show_working_toast_throttled(
+                            app,
+                            "Rotating images",
+                            &format!("Rotated {done} of {total}…"),
+                            done == total,
+                        );
+                    }
+                    res
+                })
+                .collect();
+
+            let mut ok_paths = Vec::new();
+            let mut errors = Vec::new();
+            for r in results {
+                match r {
+                    Ok(p) => ok_paths.push(p),
+                    Err(e) => errors.push(e),
+                }
+            }
+
+            if errors.is_empty() {
+                ToastPayload {
+                    kind: "success".to_string(),
+                    title: "Rotated 90° CW".to_string(),
+                    detail: if ok_paths.len() == 1 {
+                        short_file_name(&ok_paths[0]).to_string()
+                    } else {
+                        format!("Saved {} rotated files", ok_paths.len())
+                    },
+                    theme: String::new(),
+                    reveal_path: ok_paths.first().map(|p| p.to_string_lossy().into_owned()),
+                    persistent: false,
+                    action: None,
+                    undoable: false,
+                }
+            } else {
+                ToastPayload {
+                    kind: if ok_paths.is_empty() { "error" } else { "info" }.to_string(),
+                    title: if ok_paths.is_empty() {
+                        "Failed to rotate images".to_string()
+                    } else {
+                        format!("Rotated {}/{} images", ok_paths.len(), ok_paths.len() + errors.len())
+                    },
+                    detail: format_error_summary(&errors),
+                    theme: String::new(),
+                    reveal_path: ok_paths.first().map(|p| p.to_string_lossy().into_owned()),
+                    persistent: false,
+                    action: None,
+                    undoable: false,
+                }
+            }
+        }
+        WheelAction::RotatePdf90 => {
+            let total = pdfs.len();
+            if total >= 2 {
+                show_working_toast(app, "Rotating PDFs", &format!("Rotating 0 of {total}…"));
+            }
+            let done_counter = AtomicUsize::new(0);
+            let results: Vec<_> = pdfs
+                .par_iter()
+                .map(|src| {
+                    let options = ConvertOptions {
+                        quality: settings.output_quality,
+                        output_dir: output_dir_for_source(src, settings),
+                    };
+                    let res = rotate_pdf_with_options(src, 90, &options)
+                        .map_err(|err| format!("{}: {err}", short_file_name(src)));
+                    if total >= 2 {
+                        let done = done_counter.fetch_add(1, Ordering::Relaxed) + 1;
+                        show_working_toast_throttled(
+                            app,
+                            "Rotating PDFs",
+                            &format!("Rotated {done} of {total}…"),
+                            done == total,
+                        );
+                    }
+                    res
+                })
+                .collect();
+
+            let mut ok_paths = Vec::new();
+            let mut errors = Vec::new();
+            for r in results {
+                match r {
+                    Ok(p) => ok_paths.push(p),
+                    Err(e) => errors.push(e),
+                }
+            }
+
+            if errors.is_empty() {
+                ToastPayload {
+                    kind: "success".to_string(),
+                    title: "Rotated PDF 90° CW".to_string(),
+                    detail: if ok_paths.len() == 1 {
+                        short_file_name(&ok_paths[0]).to_string()
+                    } else {
+                        format!("Saved {} rotated PDFs", ok_paths.len())
+                    },
+                    theme: String::new(),
+                    reveal_path: ok_paths.first().map(|p| p.to_string_lossy().into_owned()),
+                    persistent: false,
+                    action: None,
+                    undoable: false,
+                }
+            } else {
+                ToastPayload {
+                    kind: if ok_paths.is_empty() { "error" } else { "info" }.to_string(),
+                    title: if ok_paths.is_empty() {
+                        "Failed to rotate PDF".to_string()
+                    } else {
+                        format!("Rotated {}/{} PDFs", ok_paths.len(), ok_paths.len() + errors.len())
+                    },
+                    detail: format_error_summary(&errors),
+                    theme: String::new(),
+                    reveal_path: ok_paths.first().map(|p| p.to_string_lossy().into_owned()),
+                    persistent: false,
+                    action: None,
+                    undoable: false,
+                }
+            }
+        }
+        WheelAction::CopyImage => {
+            let first = images.first()?;
+            match decode_image_for_clipboard(first).and_then(|(w, h, rgba, png)| {
+                copy_image_to_clipboard(w, h, &rgba, &png)
+                    .map_err(|e| ConvertError::Encode(e.to_string()))
+            }) {
+                Ok(()) => ToastPayload {
+                    kind: "success".to_string(),
+                    title: "Copied image".to_string(),
+                    detail: short_file_name(first).to_string(),
+                    theme: String::new(),
+                    reveal_path: None,
+                    persistent: false,
+                    action: None,
+                    undoable: false,
+                },
+                Err(err) => ToastPayload {
+                    kind: "error".to_string(),
+                    title: "Failed to copy image".to_string(),
+                    detail: err.to_string(),
+                    theme: String::new(),
+                    reveal_path: None,
+                    persistent: false,
+                    action: None,
+                    undoable: false,
+                },
+            }
+        }
+        WheelAction::CopyPath => {
+            let lines: Vec<String> = all_files
+                .iter()
+                .map(|p| sanitize_custom_dir(&p.to_string_lossy()))
+                .collect();
+            let text = lines.join("\r\n");
+            match copy_text_to_clipboard(&text) {
+                Ok(()) => ToastPayload {
+                    kind: "success".to_string(),
+                    title: if lines.len() == 1 {
+                        "Copied path".to_string()
+                    } else {
+                        format!("Copied {} paths", lines.len())
+                    },
+                    detail: if lines.len() == 1 {
+                        short_file_name(&all_files[0]).to_string()
+                    } else {
+                        "Ready to paste (Ctrl+V)".to_string()
+                    },
+                    theme: String::new(),
+                    reveal_path: None,
+                    persistent: false,
+                    action: None,
+                    undoable: false,
+                },
+                Err(err) => ToastPayload {
+                    kind: "error".to_string(),
+                    title: "Failed to copy path".to_string(),
+                    detail: err.to_string(),
+                    theme: String::new(),
+                    reveal_path: None,
+                    persistent: false,
+                    action: None,
+                    undoable: false,
+                },
+            }
+        }
+        WheelAction::CopySha256 => {
+            let files_only: Vec<std::path::PathBuf> =
+                all_files.iter().filter(|p| p.is_file()).cloned().collect();
+            let total_size: u64 = files_only
+                .iter()
+                .filter_map(|p| std::fs::metadata(p).ok().map(|m| m.len()))
+                .sum();
+            if files_only.len() >= 2 || total_size > 50 * 1024 * 1024 {
+                show_working_toast(app, "Computing SHA-256", "Hashing files…");
+            }
+            match sha256_batch_lines(&files_only) {
+                Ok(pairs) => {
+                    let text = if pairs.len() == 1 {
+                        pairs[0].0.clone()
+                    } else {
+                        pairs
+                            .iter()
+                            .map(|(hex, name)| format!("{hex}  {name}"))
+                            .collect::<Vec<_>>()
+                            .join("\r\n")
+                    };
+                    match copy_text_to_clipboard(&text) {
+                        Ok(()) => ToastPayload {
+                            kind: "success".to_string(),
+                            title: "Copied SHA-256".to_string(),
+                            detail: if pairs.len() == 1 {
+                                format!("{}…", &pairs[0].0[..12.min(pairs[0].0.len())])
+                            } else {
+                                format!("{} file hashes copied", pairs.len())
+                            },
+                            theme: String::new(),
+                            reveal_path: None,
+                            persistent: false,
+                            action: None,
+                            undoable: false,
+                        },
+                        Err(err) => ToastPayload {
+                            kind: "error".to_string(),
+                            title: "Failed to copy SHA-256".to_string(),
+                            detail: err.to_string(),
+                            theme: String::new(),
+                            reveal_path: None,
+                            persistent: false,
+                            action: None,
+                            undoable: false,
+                        },
+                    }
+                }
+                Err(err) => ToastPayload {
+                    kind: "error".to_string(),
+                    title: "Failed to compute SHA-256".to_string(),
+                    detail: err.to_string(),
+                    theme: String::new(),
+                    reveal_path: None,
+                    persistent: false,
+                    action: None,
+                    undoable: false,
+                },
+            }
+        }
+        WheelAction::BatchRenameDialog => {
+            if let Some(state) = app.try_state::<Mutex<AppState>>() {
+                if let Ok(mut guard) = state.lock() {
+                    guard.pending_rename_inputs = all_files.to_vec();
+                }
+            }
+            open_rename_dialog_window(app);
             return None;
         }
         WheelAction::ExtractToFolder | WheelAction::ExtractHere => {
@@ -1482,6 +1806,7 @@ pub(crate) fn run_extract_batch<R: Runtime>(
             reveal_path: last_dir.map(|d| d.to_string_lossy().into_owned()),
             persistent: false,
             action: None,
+            undoable: false,
         }
     } else if ok_count > 0 {
         ToastPayload {
@@ -1492,6 +1817,7 @@ pub(crate) fn run_extract_batch<R: Runtime>(
             reveal_path: last_dir.map(|d| d.to_string_lossy().into_owned()),
             persistent: false,
             action: None,
+            undoable: false,
         }
     } else {
         ToastPayload {
@@ -1502,6 +1828,7 @@ pub(crate) fn run_extract_batch<R: Runtime>(
             reveal_path: None,
             persistent: false,
             action: None,
+            undoable: false,
         }
     };
     Some(payload)
@@ -1523,6 +1850,7 @@ pub(crate) fn show_toast<R: Runtime>(app: &AppHandle<R>, mut payload: ToastPaylo
         let interactive = !payload.persistent
             && (payload.reveal_path.is_some()
                 || payload.action.is_some()
+                || payload.undoable
                 || payload.kind == "error");
         let _ = toast.set_ignore_cursor_events(!interactive);
         if !TOAST_VISIBLE.swap(true, Ordering::AcqRel) {

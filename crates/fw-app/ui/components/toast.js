@@ -6,12 +6,14 @@ const cardEl = document.getElementById("toast-card");
 const iconEl = document.getElementById("toast-icon");
 const titleEl = document.getElementById("toast-title");
 const detailEl = document.getElementById("toast-detail");
+const undoBtn = document.getElementById("toast-undo");
 const actionEl = document.getElementById("toast-action");
 
 let hideTimer = null;
 let closeWindowTimer = null;
 let currentRevealPath = null;
 let currentAction = null;
+let isUndoable = false;
 let isPersistent = false;
 let isHovered = false;
 
@@ -29,19 +31,26 @@ function scheduleDismiss(delayMs) {
     closeWindowTimer = setTimeout(() => {
       currentRevealPath = null;
       currentAction = null;
+      isUndoable = false;
       isHovered = false;
+      if (undoBtn) undoBtn.hidden = true;
       invokeCommand("hide_toast");
     }, 240);
   }, delayMs);
 }
 
-function updateClickableState(revealPath, action) {
+function updateClickableState(revealPath, action, undoable) {
   currentRevealPath = typeof revealPath === "string" && revealPath.trim() ? revealPath : null;
   currentAction = typeof action === "string" && action.trim() ? action : null;
+  isUndoable = Boolean(undoable);
+  if (undoBtn) {
+    undoBtn.hidden = !isUndoable;
+    undoBtn.disabled = false;
+  }
   const clickable = Boolean(currentRevealPath || currentAction);
   cardEl.classList.toggle("is-clickable", clickable);
   if (actionEl) {
-    actionEl.hidden = !clickable;
+    actionEl.hidden = !clickable || isUndoable;
   }
   if (clickable) {
     cardEl.setAttribute("role", "button");
@@ -96,7 +105,8 @@ function showToast(payload) {
   detailEl.textContent = payload.detail || "";
   updateClickableState(
     persistent ? null : payload.revealPath,
-    persistent ? null : payload.action
+    persistent ? null : payload.action,
+    persistent ? false : payload.undoable
   );
 
   requestAnimationFrame(() => {
@@ -104,15 +114,20 @@ function showToast(payload) {
   });
 
   if (!persistent) {
-    const duration =
-      kind === "error" ? 5000 : currentRevealPath || currentAction ? 3600 : 2800;
+    const duration = isUndoable
+      ? 6000
+      : kind === "error"
+      ? 5000
+      : currentRevealPath || currentAction
+      ? 3600
+      : 2800;
     scheduleDismiss(duration);
   }
 }
 
 cardEl.addEventListener("mouseenter", () => {
   if (isPersistent) return;
-  if (!currentRevealPath && !currentAction && cardEl.dataset.kind !== "error") return;
+  if (!currentRevealPath && !currentAction && !isUndoable && cardEl.dataset.kind !== "error") return;
   isHovered = true;
   clearTimers();
 });
@@ -124,6 +139,17 @@ cardEl.addEventListener("mouseleave", () => {
     scheduleDismiss(1200);
   }
 });
+
+if (undoBtn) {
+  undoBtn.addEventListener("click", (event) => {
+    event.stopPropagation();
+    if (!isUndoable || undoBtn.disabled) return;
+    undoBtn.disabled = true;
+    clearTimers();
+    isUndoable = false;
+    invokeCommand("undo_last_rename").catch(() => {});
+  });
+}
 
 cardEl.addEventListener("click", activateCurrentToast);
 

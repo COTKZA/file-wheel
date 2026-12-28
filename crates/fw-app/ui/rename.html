@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>File Wheel Batch Rename</title>
+    <link rel="stylesheet" href="styles/theme.css" />
+  </head>
+  <body class="settings-page rename-page">
+    <main class="settings-app">
+      <header id="rename-header" class="settings-topbar">
+        <div class="settings-brand">
+          <span class="settings-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M4 7h10" />
+              <path d="M4 12h7" />
+              <path d="M4 17h10" />
+              <path d="M17 4v16" />
+              <path d="M14.5 4h5M14.5 20h5" />
+            </svg>
+          </span>
+          <div class="settings-title-group">
+            <h1 class="settings-title">Batch Rename</h1>
+            <p id="rename-subtitle" class="settings-subtitle">0 items selected</p>
+          </div>
+        </div>
+
+        <button id="rename-close" class="settings-close" type="button" aria-label="Close dialog">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <path d="M18 6L6 18M6 6l12 12" />
+          </svg>
+        </button>
+      </header>
+
+      <div class="settings-content rename-content">
+        <!-- Rules Panel -->
+        <section class="settings-panel">
+          <div class="settings-item settings-item-stacked rename-item">
+            <span class="archive-label">Find &amp; Replace</span>
+            <div class="rename-pair-row">
+              <input id="rename-find" class="archive-input rename-input" type="text" placeholder="Find text" autocomplete="off" spellcheck="false" />
+              <input id="rename-replace" class="archive-input rename-input" type="text" placeholder="Replace with" autocomplete="off" spellcheck="false" />
+              <button id="rename-ignore-case" class="rename-case-btn is-active" type="button" title="Ignore letter case when matching" aria-pressed="true">Aa</button>
+            </div>
+          </div>
+
+          <div class="settings-item settings-item-stacked rename-item">
+            <div class="rename-label-row">
+              <span class="archive-label">Prefix &amp; Suffix</span>
+              <div class="rename-mini-seg" role="radiogroup" aria-label="Letter case">
+                <button class="rename-mini-btn is-active" type="button" role="radio" aria-checked="true" data-rename-case="keep">Keep</button>
+                <button class="rename-mini-btn" type="button" role="radio" aria-checked="false" data-rename-case="lower">lower</button>
+                <button class="rename-mini-btn" type="button" role="radio" aria-checked="false" data-rename-case="upper">UPPER</button>
+                <button class="rename-mini-btn" type="button" role="radio" aria-checked="false" data-rename-case="title">Title</button>
+              </div>
+            </div>
+            <div class="rename-pair-row">
+              <input id="rename-prefix" class="archive-input rename-input" type="text" placeholder="Prefix" autocomplete="off" spellcheck="false" />
+              <input id="rename-suffix" class="archive-input rename-input" type="text" placeholder="Suffix" autocomplete="off" spellcheck="false" />
+            </div>
+          </div>
+
+          <div class="settings-item settings-item-stacked rename-item">
+            <div class="rename-label-row">
+              <span class="archive-label">Sequential Numbering</span>
+              <div class="settings-switch-group">
+                <span id="rename-num-status" class="settings-status">Off</span>
+                <button
+                  id="rename-num-toggle"
+                  class="settings-switch"
+                  type="button"
+                  role="switch"
+                  aria-checked="false"
+                  aria-label="Enable sequential numbering"
+                >
+                  <span class="settings-switch-thumb"></span>
+                </button>
+              </div>
+            </div>
+
+            <div id="rename-num-controls" class="rename-num-controls" hidden>
+              <label class="rename-num-field">
+                <span class="archive-label-muted">Start</span>
+                <input id="rename-num-start" class="archive-input rename-num-input" type="number" min="0" max="99999" value="1" />
+              </label>
+
+              <div class="rename-mini-seg" role="radiogroup" aria-label="Digit padding">
+                <button class="rename-mini-btn is-active" type="button" role="radio" aria-checked="true" data-num-pad="2">01</button>
+                <button class="rename-mini-btn" type="button" role="radio" aria-checked="false" data-num-pad="3">001</button>
+              </div>
+
+              <div class="rename-mini-seg" role="radiogroup" aria-label="Number position">
+                <button class="rename-mini-btn is-active" type="button" role="radio" aria-checked="true" data-num-pos="suffix">Suffix</button>
+                <button class="rename-mini-btn" type="button" role="radio" aria-checked="false" data-num-pos="prefix">Prefix</button>
+              </div>
+
+              <label class="rename-checkbox-label">
+                <input id="rename-replace-stem" type="checkbox" />
+                <span>Replace name</span>
+              </label>
+            </div>
+          </div>
+        </section>
+
+        <!-- Live Preview Panel -->
+        <section class="settings-panel rename-preview-panel">
+          <div class="rename-preview-head">
+            <span class="archive-label">Preview</span>
+            <span id="rename-preview-summary" class="rename-preview-summary">0 changes</span>
+          </div>
+          <div id="rename-preview-list" class="rename-preview-list"></div>
+        </section>
+
+        <div id="rename-error" class="settings-feedback archive-error" role="alert" hidden></div>
+      </div>
+
+      <footer class="settings-footer">
+        <button id="rename-cancel" class="settings-btn-ghost" type="button">Cancel</button>
+        <button id="rename-submit" class="settings-btn-primary" type="button" disabled>Rename</button>
+      </footer>
+    </main>
+
+    <script type="module" src="components/rename.js"></script>
+  </body>
+</html>

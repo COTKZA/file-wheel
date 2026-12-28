@@ -2,6 +2,13 @@
 
 Plain-English release notes for **File Wheel**.
 
+## 0.9.0 (2026-12-28) - Batch Rename with 1-step Undo, Win32 Clipboard tools, Rotate 90° & universal single-file support
+
+- **Batch Rename dialog (`Tools → Rename…`) with 1-step Undo:** select any 2+ files or folders to rename them together with **Find & Replace** (case toggle), **Prefix / Suffix**, letter case (**Keep**, **lower**, **UPPER**, **Title**), and optional **Sequential Numbering** (`01`/`001`, prefix/suffix, replace name). Live preview flags conflicts before running, two-phase temp staging handles cyclic swaps (`a ↔ b`) and case-only NTFS renames with rollback on error, and the completion Toast includes an inline **`Undo`** button (`6s`, hover pauses dismissal).
+- **Quick Clipboard tools (`Copy Image`, `Copy Path`, `SHA-256`):** copies raster/SVG images to the Windows clipboard as both **`PNG`** (preserving transparency in Discord, LINE, Chrome, Word) and **`CF_DIB`**, copies clean file paths (`\r\n`-separated for multi-select), and computes streaming **SHA-256** digests across CPU cores (`64 KiB` chunks).
+- **Rotate 90° CW for images, SVGs, and PDFs:** moves Resize + new **`Rotate 90°`** under the **`Edit`** wheel sector for images (auto-orienting EXIF first), and adds **`Rotate 90°`** to the **`PDF`** wheel sector (updating `/Rotate` cleanly into `<name>_rot90.pdf`).
+- **Single generic file support (Option A):** right-click-holding any single file (such as `.exe`, `.iso`, `.docx`, or `.mp4`) now opens **`Tools`** (`Copy Path`, `SHA-256`) and **`Archive`** (`ZIP Here`, `Compress…`).
+
 ## 0.8.0 (2026-12-28) - Advanced archiving (.zip/.7z/.rar), password lock/unlock, Extract To… & UX polish
 
 - **UX/UI polish across Wheel, Toast, Settings, and Archive dialog:**

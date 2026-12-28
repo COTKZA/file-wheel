@@ -5,11 +5,14 @@ use std::path::{Path, PathBuf};
 use flate2::read::DeflateDecoder;
 use fw_converter::{
     compress_with_options, convert_batch, convert_file, convert_file_with_options,
-    extract_archive_with_password, extract_zip_with_options, is_7z_archive, is_pdf_document,
-    is_svg_file, is_zip_archive, merge_pdfs_with_options, merge_to_pdf, merge_to_pdf_with_options,
-    merge_to_zip, merge_to_zip_with_options, resize_file_with_options, sanitize_archive_stem,
-    split_pdf_with_options, strip_metadata_with_options, unique_output_path, ArchiveFormat,
-    CompressOptions, ConvertError, ConvertOptions, ExtractMode, ImageFormat, ResizePreset,
+    execute_batch_rename, extract_archive_with_password, extract_zip_with_options, is_7z_archive,
+    is_pdf_document, is_svg_file, is_zip_archive, merge_pdfs_with_options, merge_to_pdf,
+    merge_to_pdf_with_options, merge_to_zip, merge_to_zip_with_options, preview_batch_rename,
+    resize_file_with_options, rotate_image_with_options, rotate_pdf_with_options,
+    sanitize_archive_stem, sha256_batch_lines, sha256_file_hex, split_pdf_with_options,
+    strip_metadata_with_options, undo_batch_rename, unique_output_path, ArchiveFormat,
+    CompressOptions, ConvertError, ConvertOptions, ExtractMode, ImageFormat, NumberPosition,
+    NumberingOptions, RenameCase, RenameOptions, ResizePreset, RotateDirection,
 };
 use image::{ImageFormat as ImgFormat, Rgba, RgbaImage};
 
@@ -1090,4 +1093,143 @@ fn sanitize_archive_stem_strips_invalid_windows_chars_and_reserved_names() {
     assert_eq!(sanitize_archive_stem("nul.backup"), Some("_nul.backup".to_string()));
     assert_eq!(sanitize_archive_stem("งานออกแบบ 2026"), Some("งานออกแบบ 2026".to_string()));
     assert_eq!(sanitize_archive_stem("   ***...  "), None);
+}
+
+#[test]
+fn batch_rename_preview_execute_swap_case_and_undo() {
+    let dir = std::env::temp_dir().join("fw_converter_batch_rename_test");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+
+    let f1 = dir.join("a.txt");
+    let f2 = dir.join("b.txt");
+    fs::write(&f1, b"alpha").unwrap();
+    fs::write(&f2, b"beta").unwrap();
+
+    // 1. Cyclic swap: a.txt -> b.txt, b.txt -> a.txt using two-phase temp staging.
+    let mut swap_preview = preview_batch_rename(&[f1.clone(), f2.clone()], &RenameOptions::default());
+    swap_preview[0].new_name = "b.txt".to_string();
+    swap_preview[0].new_path = dir.join("b.txt");
+    swap_preview[0].changed = true;
+    swap_preview[1].new_name = "a.txt".to_string();
+    swap_preview[1].new_path = dir.join("a.txt");
+    swap_preview[1].changed = true;
+
+    let swap_records = execute_batch_rename(&swap_preview).expect("swap should succeed");
+    assert_eq!(swap_records.len(), 2);
+    assert_eq!(fs::read(&f1).unwrap(), b"beta");
+    assert_eq!(fs::read(&f2).unwrap(), b"alpha");
+    assert_eq!(undo_batch_rename(&swap_records).unwrap(), 2);
+    assert_eq!(fs::read(&f1).unwrap(), b"alpha");
+    assert_eq!(fs::read(&f2).unwrap(), b"beta");
+
+    // 2. Prefix + replace_stem + numbering + Title case check.
+    let p_a = dir.join("hello world.txt");
+    let p_b = dir.join("second note.txt");
+    fs::write(&p_a, b"1").unwrap();
+    fs::write(&p_b, b"2").unwrap();
+
+    let num_opts = RenameOptions {
+        prefix: "Trip".to_string(),
+        numbering: Some(NumberingOptions {
+            start: 1,
+            padding: 2,
+            position: NumberPosition::Suffix,
+            separator: "_".to_string(),
+            replace_stem: true,
+        }),
+        ..RenameOptions::default()
+    };
+    let num_preview = preview_batch_rename(&[p_a.clone(), p_b.clone()], &num_opts);
+    assert_eq!(num_preview[0].new_name, "Trip_01.txt");
+    assert_eq!(num_preview[1].new_name, "Trip_02.txt");
+    assert!(num_preview.iter().all(|e| e.conflict.is_none()));
+
+    let records = execute_batch_rename(&num_preview).unwrap();
+    assert!(dir.join("Trip_01.txt").exists());
+    assert!(dir.join("Trip_02.txt").exists());
+    assert_eq!(undo_batch_rename(&records).unwrap(), 2);
+    assert!(p_a.exists() && p_b.exists());
+
+    // 3. Find/Replace + Title case + duplicate conflict detection.
+    let dup_opts = RenameOptions {
+        find: "hello world".to_string(),
+        replace: "second note".to_string(),
+        ignore_case: true,
+        case_mode: RenameCase::Title,
+        ..RenameOptions::default()
+    };
+    let dup_preview = preview_batch_rename(&[p_a, p_b], &dup_opts);
+    assert!(dup_preview.iter().any(|e| e.conflict.is_some()));
+    assert!(execute_batch_rename(&dup_preview).is_err());
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn rotates_raster_svg_and_pdf_90_degrees_cleanly() {
+    let dir = std::env::temp_dir().join("fw_converter_rotate_test");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+
+    let png = dir.join("wide.png");
+    create_sample_png(&png, 40, 20);
+    let rot_png = rotate_image_with_options(&png, RotateDirection::Cw90, &ConvertOptions::default())
+        .expect("rotate PNG should succeed");
+    let dec = image::open(&rot_png).unwrap();
+    assert_eq!((dec.width(), dec.height()), (20, 40));
+
+    let svg = dir.join("rect.svg");
+    fs::write(
+        &svg,
+        br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50" width="100" height="50"><rect width="100" height="50" fill="#18181b"/></svg>"##,
+    )
+    .unwrap();
+    let rot_svg = rotate_image_with_options(&svg, RotateDirection::Cw90, &ConvertOptions::default())
+        .expect("rotate SVG should succeed");
+    let dec_svg = image::open(&rot_svg).unwrap();
+    assert!(dec_svg.height() > dec_svg.width());
+
+    let pdf = merge_to_pdf(std::slice::from_ref(&png)).unwrap();
+    let rot_pdf1 = rotate_pdf_with_options(&pdf, 90, &ConvertOptions::default())
+        .expect("rotate PDF 90 should succeed");
+    let doc1 = lopdf::Document::load(&rot_pdf1).unwrap();
+    let p1_id = *doc1.get_pages().values().next().unwrap();
+    assert_eq!(doc1.get_object(p1_id).unwrap().as_dict().unwrap().get(b"Rotate").unwrap().as_i64().unwrap(), 90);
+
+    let rot_pdf2 = rotate_pdf_with_options(&rot_pdf1, 90, &ConvertOptions::default())
+        .expect("rotate PDF 180 should succeed");
+    let doc2 = lopdf::Document::load(&rot_pdf2).unwrap();
+    let p2_id = *doc2.get_pages().values().next().unwrap();
+    assert_eq!(doc2.get_object(p2_id).unwrap().as_dict().unwrap().get(b"Rotate").unwrap().as_i64().unwrap(), 180);
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn computes_standard_sha256_file_hex_and_batch() {
+    let dir = std::env::temp_dir().join("fw_converter_sha256_test");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+
+    let hello = dir.join("hello.txt");
+    let empty = dir.join("empty.txt");
+    fs::write(&hello, b"hello").unwrap();
+    fs::write(&empty, b"").unwrap();
+
+    assert_eq!(
+        sha256_file_hex(&hello).unwrap(),
+        "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"
+    );
+    assert_eq!(
+        sha256_file_hex(&empty).unwrap(),
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    );
+
+    let batch = sha256_batch_lines(&[hello, empty]).unwrap();
+    assert_eq!(batch.len(), 2);
+    assert_eq!(batch[0].1, "hello.txt");
+    assert_eq!(batch[1].1, "empty.txt");
+
+    let _ = fs::remove_dir_all(&dir);
 }

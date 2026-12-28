@@ -1,9 +1,12 @@
+pub mod clipboard;
 pub mod error;
 pub mod hook;
 pub mod recycle;
 pub mod shell;
 pub mod single_instance;
 pub mod startup;
+
+pub use clipboard::{copy_image_to_clipboard, copy_text_to_clipboard};
 
 pub use error::Win32Error;
 pub use hook::{

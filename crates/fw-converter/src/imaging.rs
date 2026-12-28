@@ -112,3 +112,27 @@ pub(crate) fn flatten_to_rgb8(img: &DynamicImage) -> RgbImage {
 
     rgb
 }
+
+/// Decode a raster image (applying EXIF orientation) or SVG vector into `(width, height, rgba, png_bytes)`
+/// for lossless Windows clipboard copy (`PNG` + `CF_DIB`).
+pub fn decode_image_for_clipboard(input: &Path) -> Result<(u32, u32, Vec<u8>, Vec<u8>), ConvertError> {
+    if !input.exists() {
+        return Err(ConvertError::FileNotFound(input.to_path_buf()));
+    }
+    let img = decode_image(input)?;
+    let rgba = img.to_rgba8();
+    let (width, height) = rgba.dimensions();
+
+    let mut png_bytes = Vec::new();
+    let encoder = image::codecs::png::PngEncoder::new(&mut png_bytes);
+    image::ImageEncoder::write_image(
+        encoder,
+        rgba.as_raw(),
+        width,
+        height,
+        image::ExtendedColorType::Rgba8,
+    )
+    .map_err(|e| ConvertError::Encode(format!("failed to encode clipboard PNG: {e}")))?;
+
+    Ok((width, height, rgba.into_raw(), png_bytes))
+}

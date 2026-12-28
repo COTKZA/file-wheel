@@ -8,6 +8,7 @@ pub enum Win32Error {
     RegistryFailed(String),
     SingleInstanceFailed(String),
     RecycleFailed(String),
+    ClipboardFailed(String),
     NotImplemented(&'static str),
 }
 
@@ -23,6 +24,9 @@ impl fmt::Display for Win32Error {
             }
             Self::RecycleFailed(msg) => {
                 write!(f, "failed to move file(s) to Recycle Bin: {msg}")
+            }
+            Self::ClipboardFailed(msg) => {
+                write!(f, "failed to update Windows clipboard: {msg}")
             }
             Self::NotImplemented(msg) => write!(f, "not yet implemented: {msg}"),
         }
