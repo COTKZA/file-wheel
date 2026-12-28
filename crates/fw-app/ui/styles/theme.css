@@ -272,7 +272,8 @@ body {
   transition: fill 130ms ease, stroke 130ms ease, filter 130ms ease;
 }
 
-.wheel-cat-slice[data-category="merge"] .wheel-cat-path {
+.wheel-cat-slice[data-category="merge"] .wheel-cat-path,
+.wheel-cat-slice[data-category="archive"] .wheel-cat-path {
   fill: url(#lg-surface-alt);
 }
 
@@ -346,7 +347,8 @@ body {
   transition: fill 110ms ease, stroke 110ms ease, filter 110ms ease;
 }
 
-.wheel-sub-slice[data-category="merge"] .wheel-sub-path {
+.wheel-sub-slice[data-category="merge"] .wheel-sub-path,
+.wheel-sub-slice[data-category="archive"] .wheel-sub-path {
   fill: url(#lg-surface-alt);
 }
 
@@ -405,8 +407,8 @@ body {
   position: absolute;
   top: 50%;
   left: 50%;
-  width: 104px;
-  height: 104px;
+  width: 108px;
+  height: 108px;
   transform: translate(-50%, -50%);
   border-radius: 50%;
   background: var(--hub-sheen-grad), var(--glass-hub);
@@ -439,7 +441,7 @@ body {
   background: var(--pill-bg);
   color: var(--text-muted);
   line-height: 1.2;
-  max-width: 90px;
+  max-width: 92px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -451,12 +453,12 @@ body {
 }
 
 .wheel-hub-title {
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 700;
-  letter-spacing: 0.02em;
+  letter-spacing: 0.01em;
   color: var(--text-primary);
   line-height: 1.25;
-  max-width: 94px;
+  max-width: 98px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -466,7 +468,7 @@ body {
   font-size: 11px;
   font-weight: 500;
   color: var(--text-muted);
-  max-width: 88px;
+  max-width: 92px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -588,6 +590,13 @@ body {
   text-overflow: ellipsis;
 }
 
+.toast-card[data-kind="error"] .toast-detail {
+  white-space: normal;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
 /* ================= Settings Window (Solid Monochrome Utility) ================= */
 
 [hidden] {
@@ -682,6 +691,13 @@ body.settings-page {
   font-weight: 500;
   color: var(--text-muted);
   line-height: 1.2;
+}
+
+.settings-topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
 }
 
 .settings-close {
@@ -1442,9 +1458,189 @@ body.settings-page {
 .settings-btn-secondary:focus-visible,
 .settings-btn-ghost:focus-visible,
 .theme-option:focus-visible,
-.settings-btn-primary:focus-visible {
+.settings-btn-primary:focus-visible,
+.archive-input:focus-visible {
+  outline: none;
+  border-color: var(--text-primary);
+  box-shadow: 0 0 0 1px var(--text-primary);
+}
+
+.archive-pw-toggle:focus-visible {
   outline: 2px solid var(--text-primary);
   outline-offset: 2px;
+}
+
+/* ================= Archive & Unlock Dialog (Solid Monochrome) ================= */
+
+.archive-content {
+  gap: 10px;
+  padding: 12px 18px;
+}
+
+.archive-item {
+  gap: 7px;
+  padding: 10px 14px;
+}
+
+.archive-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-primary);
+  line-height: 1.25;
+}
+
+.archive-label-muted {
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.archive-name-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.archive-input {
+  flex: 1;
+  min-width: 0;
+  height: 34px;
+  padding: 0 11px;
+  border-radius: 11px;
+  border: 1px solid var(--settings-border-strong);
+  background: var(--settings-bg);
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  outline: none;
+  user-select: text;
+  -webkit-user-select: text;
+  transition: border-color 120ms ease;
+}
+
+.archive-input::placeholder {
+  color: var(--text-muted);
+}
+
+.archive-ext-badge {
+  flex-shrink: 0;
+  height: 34px;
+  min-width: 52px;
+  padding: 0 12px;
+  border-radius: 11px;
+  border: 1px solid var(--settings-border);
+  background: var(--settings-icon-bg);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.archive-format-seg {
+  margin-left: 0;
+}
+
+.settings-seg-btn.is-disabled,
+.settings-seg-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.archive-pw-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.archive-pw-toggle {
+  flex-shrink: 0;
+  width: 34px;
+  height: 34px;
+  border-radius: 11px;
+  border: 1px solid var(--settings-border);
+  background: var(--settings-icon-bg);
+  color: var(--text-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+
+.archive-pw-toggle:hover {
+  background: var(--settings-surface-hover);
+  border-color: var(--settings-border-strong);
+  color: var(--text-primary);
+}
+
+.archive-hint {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-muted);
+  line-height: 1.3;
+}
+
+.archive-dest-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.archive-dest-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.archive-dest-path {
+  flex: 1;
+  min-width: 0;
+  height: 34px;
+}
+
+.archive-browse-btn {
+  height: 34px;
+  flex-shrink: 0;
+}
+
+.archive-link-btn {
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  background: transparent;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  transition: color 120ms ease;
+}
+
+.archive-link-btn:hover {
+  color: var(--text-primary);
+}
+
+.archive-link-btn:focus-visible {
+  outline: 2px solid var(--text-primary);
+  outline-offset: 2px;
+  border-radius: 11px;
+}
+
+.archive-unlock-info {
+  padding: 13px 15px;
+}
+
+.archive-error {
+  margin: 0;
+  padding: 8px 12px;
+}
+
+.archive-page .settings-btn-primary:disabled {
+  opacity: 0.6;
+  cursor: wait;
 }
 
 /* ================= Reduced Motion ================= */
@@ -1467,7 +1663,9 @@ body.settings-page {
   .theme-option,
   .theme-option-dot,
   .settings-hint,
-  .settings-btn-primary {
+  .settings-btn-primary,
+  .archive-input,
+  .archive-pw-toggle {
     transition-duration: 0.01ms !important;
     transform: none !important;
   }

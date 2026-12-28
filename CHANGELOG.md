@@ -2,6 +2,18 @@
 
 Plain-English release notes for **File Wheel**.
 
+## 0.8.0 (2026-12-28) - Advanced archiving (.zip/.7z/.rar), password lock/unlock, Extract To… & UX polish
+
+- **UX/UI polish across Wheel, Toast, Settings, and Archive dialog:**
+  - **Settings:** fixes `ArrowLeft` tab navigation, formats GitHub **Release Notes** cleanly (strips Markdown symbols and `<details>` blocks), and refreshes `docs/images/settings-preview.png` to the 4-tab layout with the GitHub shortcut.
+  - **Toast notifications:** appears on the same monitor where the wheel opened, auto-runs the update check when clicking the `"Update available"` Toast, allows 2-line Error details with a `5s` timeout, and lets you hover over Error Toasts to pause dismissal.
+  - **Radial wheel:** renames archive-only right sectors from **Merge** to **Archive** (`ZIP Here`, `Compress…`), turns single-category wheels into intuitive right-facing crescents with a `›` cue, and widens the center hub to `108px` so longer labels fit comfortably.
+  - **Compress Archive dialog:** compacts **Destination** onto a single row so validation errors fit inside `440×548` with no scrollbar, and shows format-specific decryption hints when a password is typed (`.zip` / `.7z` / `.rar`).
+- **GitHub shortcut in Settings:** adds a monochrome GitHub icon button in the Settings top bar beside the close button that opens `https://github.com/COTKZA/file-wheel` in your default browser.
+- **Extract To… custom folder picker:** adds a third **Extract** wheel option (**Extract To…**) alongside **To Folder** and **Extract Here** so you can choose any destination folder directly via the Windows folder picker (collision-safe `_1`/`_2` renaming).
+- **Compress Archive dialog (`Compress…`) for `.zip`, `.7z`, and optional `.rar`:** right-click-holding folders, archives, or multiple files now pairs instant **ZIP Here** with **Compress…**, opening a solid monochrome dialog where you can set a custom filename (Windows-safe sanitization), pick a destination folder, select **`.zip`** (DEFLATE + optional **AES-256**), **`.7z`** (LZMA2 + optional **AES-256**), or **`.rar`** (auto-detects installed `WinRAR\Rar.exe` and cleanly shows **No WinRAR** when absent), and optionally lock with a password.
+- **Password-protected extraction (`Password Required` dialog):** upgrades extraction to support **`.zip`** (plain, ZipCrypto, AES-128/192/256, ZIP64 via `zip` v9), **`.7z`** (plain & AES-256 via `sevenz-rust2`), and optional **`.rar`** (`UnRAR.exe` / `Rar.exe`) while keeping Zip-Slip blocking and the 2 GiB safety cap. Opening any locked archive prompts for the password, leaves no empty folder behind on failure, supports inline retry on wrong passwords, and keeps passwords strictly in memory.
+
 ## 0.7.0 (2026-12-28) - Folder-to-ZIP, PDF tools, EXIF privacy, SVG, multi-core & 4-tab Settings
 
 - **Folder → ZIP recursive archiving:** right-click-holding a folder (or multiple folders mixed with files) in File Explorer or on the Desktop now opens **Merge → Merge ZIP** and packs the entire directory tree recursively while preserving empty folders and UTF-8/Thai filenames. Skips symlinks to avoid cycles and never includes the output `.zip` inside itself.

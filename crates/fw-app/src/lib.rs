@@ -9,9 +9,9 @@ use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use fw_converter::{
-    convert_file_with_options, extract_zip_with_options, merge_pdfs_with_options,
-    resize_file_with_options, split_pdf_with_options, strip_metadata_with_options, ConvertOptions,
-    ExtractMode,
+    convert_file_with_options, extract_archive_with_password, merge_pdfs_with_options,
+    resize_file_with_options, split_pdf_with_options, strip_metadata_with_options, ConvertError,
+    ConvertOptions, ExtractMode,
 };
 use fw_win32::{
     acquire_single_instance, get_selected_explorer_files, move_to_recycle_bin, start_mouse_hook,
@@ -22,19 +22,20 @@ use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, Runtime};
 use tauri_plugin_updater::UpdaterExt;
 
 use crate::commands::{
-    available_category_slots, filter_convertible_images, filter_pdf_documents, filter_zip_archives,
-    format_selection_label, has_any_directory, merge_selected_files_zip, merge_selected_images_pdf,
-    ToastPayload, WheelAction, WheelCategoryGroupDto, WheelMovePayload, WheelOpenPayload,
+    available_category_slots, filter_convertible_images, filter_pdf_documents,
+    filter_supported_archives, format_selection_label, has_any_directory,
+    merge_selected_files_zip, merge_selected_images_pdf, ToastPayload, WheelAction,
+    WheelCategoryGroupDto, WheelMovePayload, WheelOpenPayload,
 };
 use crate::state::{
-    clamp_wheel_to_work_area, push_recent_item, resolve_radial_hover, AppState, OutputLocation,
-    RecentItem, ThemeMode, UserSettings, CLAMPED_RELEASE_MOVE_THRESHOLD_PX,
-    WHEEL_DEADZONE_LOGICAL_PX, WHEEL_EDGE_MARGIN_LOGICAL_PX, WHEEL_OUTER_RING_START_PX,
-    WHEEL_WINDOW_LOGICAL_SIZE,
+    clamp_wheel_to_work_area, push_recent_item, resolve_radial_hover, sanitize_custom_dir,
+    AppState, OutputLocation, PendingArchiveDialog, RecentItem, ThemeMode, UserSettings,
+    CLAMPED_RELEASE_MOVE_THRESHOLD_PX, WHEEL_DEADZONE_LOGICAL_PX, WHEEL_EDGE_MARGIN_LOGICAL_PX,
+    WHEEL_OUTER_RING_START_PX, WHEEL_WINDOW_LOGICAL_SIZE,
 };
 
 const TOAST_WINDOW_LOGICAL_WIDTH: f64 = 360.0;
-const TOAST_WINDOW_LOGICAL_HEIGHT: f64 = 110.0;
+const TOAST_WINDOW_LOGICAL_HEIGHT: f64 = 124.0;
 const SETTINGS_CONFIG_FILE: &str = "settings.json";
 const HISTORY_CONFIG_FILE: &str = "history.json";
 const LEGACY_THEME_CONFIG_FILE: &str = "theme.txt";
@@ -85,6 +86,13 @@ pub fn run() {
             commands::reset_settings,
             commands::close_settings,
             commands::drag_settings,
+            commands::open_github_repo,
+            commands::get_archive_dialog_state,
+            commands::pick_archive_folder,
+            commands::submit_compress_dialog,
+            commands::submit_unlock_dialog,
+            commands::close_archive_dialog,
+            commands::drag_archive_dialog,
             commands::reveal_in_explorer,
             commands::hide_toast
         ])
@@ -94,6 +102,15 @@ pub fn run() {
             }
             ("settings", tauri::WindowEvent::CloseRequested { api, .. }) => {
                 api.prevent_close();
+                let _ = window.hide();
+            }
+            ("archive", tauri::WindowEvent::CloseRequested { api, .. }) => {
+                api.prevent_close();
+                if let Some(state) = window.app_handle().try_state::<Mutex<AppState>>() {
+                    if let Ok(mut guard) = state.lock() {
+                        guard.pending_archive_dialog = None;
+                    }
+                }
                 let _ = window.hide();
             }
             _ => {}
@@ -183,7 +200,7 @@ pub fn save_recent_history<R: Runtime>(app: &AppHandle<R>, items: &[RecentItem])
     }
 }
 
-fn record_recent_from_toast<R: Runtime>(app: &AppHandle<R>, payload: &ToastPayload) {
+pub(crate) fn record_recent_from_toast<R: Runtime>(app: &AppHandle<R>, payload: &ToastPayload) {
     let Some(ref path) = payload.reveal_path else {
         return;
     };
@@ -298,6 +315,27 @@ pub fn open_settings_window<R: Runtime>(app: &AppHandle<R>) {
     }
 }
 
+/// Center, show, and focus the **Compress / Unlock** archive dialog window.
+pub(crate) fn open_archive_dialog_window<R: Runtime>(app: &AppHandle<R>) {
+    if let Some(win) = app.get_webview_window("archive") {
+        let is_unlock = app
+            .try_state::<Mutex<AppState>>()
+            .and_then(|s| {
+                s.lock()
+                    .ok()
+                    .map(|g| matches!(g.pending_archive_dialog, Some(PendingArchiveDialog::Unlock { .. })))
+            })
+            .unwrap_or(false);
+        let height = if is_unlock { 376.0 } else { 548.0 };
+        let _ = win.set_size(tauri::LogicalSize::new(440.0, height));
+        let _ = win.center();
+        let _ = win.unminimize();
+        let _ = win.show();
+        let _ = win.set_focus();
+        let _ = win.emit("archive:open", ());
+    }
+}
+
 fn configure_overlay_windows<R: Runtime>(app: &AppHandle<R>) {
     if let Some(wheel) = app.get_webview_window("wheel") {
         let _ = wheel.set_ignore_cursor_events(true);
@@ -306,31 +344,40 @@ fn configure_overlay_windows<R: Runtime>(app: &AppHandle<R>) {
 
     if let Some(toast) = app.get_webview_window("toast") {
         let _ = toast.set_ignore_cursor_events(true);
-        position_toast_window(&toast);
+        position_toast_window(&toast, None);
         let _ = toast.hide();
     }
 
     if let Some(settings) = app.get_webview_window("settings") {
         let _ = settings.hide();
     }
+
+    if let Some(archive) = app.get_webview_window("archive") {
+        let _ = archive.hide();
+    }
 }
 
-fn position_toast_window<R: Runtime>(toast: &tauri::WebviewWindow<R>) {
-    let Ok(Some(monitor)) = toast.primary_monitor() else {
+fn position_toast_window<R: Runtime>(
+    toast: &tauri::WebviewWindow<R>,
+    anchor_point: Option<(i32, i32)>,
+) {
+    let monitor = anchor_point
+        .and_then(|(px, py)| toast.monitor_from_point(px as f64, py as f64).ok().flatten())
+        .or_else(|| toast.primary_monitor().ok().flatten());
+    let Some(monitor) = monitor else {
         return;
     };
 
     let scale = monitor.scale_factor();
-    let monitor_pos = monitor.position();
-    let monitor_size = monitor.size();
+    let work = monitor.work_area();
 
     let toast_w = (TOAST_WINDOW_LOGICAL_WIDTH * scale).round() as i32;
     let toast_h = (TOAST_WINDOW_LOGICAL_HEIGHT * scale).round() as i32;
     let margin_right = (20.0 * scale).round() as i32;
-    let margin_bottom = (64.0 * scale).round() as i32;
+    let margin_bottom = (16.0 * scale).round() as i32;
 
-    let x = monitor_pos.x + monitor_size.width as i32 - toast_w - margin_right;
-    let y = monitor_pos.y + monitor_size.height as i32 - toast_h - margin_bottom;
+    let x = work.position.x + work.size.width as i32 - toast_w - margin_right;
+    let y = work.position.y + work.size.height as i32 - toast_h - margin_bottom;
 
     let _ = toast.set_position(PhysicalPosition::new(x, y));
 }
@@ -357,10 +404,10 @@ fn spawn_mouse_hook_listener<R: Runtime>(app: AppHandle<R>, initial_hold_ms: u64
 
         let all_files = ctx.selected_files;
         let images = filter_convertible_images(&all_files);
-        let zips = filter_zip_archives(&all_files);
+        let archives = filter_supported_archives(&all_files);
         let pdfs = filter_pdf_documents(&all_files);
         let has_dirs = has_any_directory(&all_files);
-        let slots = available_category_slots(&all_files, &images, &zips, &pdfs);
+        let slots = available_category_slots(&all_files, &images, &archives, &pdfs);
         if slots.is_empty() {
             return false;
         }
@@ -368,7 +415,7 @@ fn spawn_mouse_hook_listener<R: Runtime>(app: AppHandle<R>, initial_hold_ms: u64
         if let Ok(mut guard) = state.lock() {
             guard.active_files = all_files;
             guard.active_images = images;
-            guard.active_zips = zips;
+            guard.active_archives = archives;
             guard.active_pdfs = pdfs;
             guard.has_dirs = has_dirs;
             guard.category_slots = slots;
@@ -446,6 +493,7 @@ fn handle_wheel_event<R: Runtime>(app: &AppHandle<R>, event: MouseWheelEvent) {
                 };
 
                 guard.click_pos = Some((x, y));
+                guard.last_wheel_point = Some((x, y));
                 guard.origin_pos = Some((placement.center_x, placement.center_y));
                 guard.origin_scale = scale;
                 guard.was_clamped = placement.was_clamped;
@@ -550,7 +598,7 @@ fn handle_wheel_event<R: Runtime>(app: &AppHandle<R>, event: MouseWheelEvent) {
 
                 let all_files = std::mem::take(&mut guard.active_files);
                 let images = std::mem::take(&mut guard.active_images);
-                let zips = std::mem::take(&mut guard.active_zips);
+                let archives = std::mem::take(&mut guard.active_archives);
                 let pdfs = std::mem::take(&mut guard.active_pdfs);
                 let has_dirs = std::mem::take(&mut guard.has_dirs);
                 let slots = std::mem::take(&mut guard.category_slots);
@@ -595,28 +643,29 @@ fn handle_wheel_event<R: Runtime>(app: &AppHandle<R>, event: MouseWheelEvent) {
                         slot.actions.get(sub_idx).copied()
                     });
 
-                    chosen_action.map(|act| (all_files, images, zips, pdfs, has_dirs, act, settings))
+                    chosen_action.map(|act| (all_files, images, archives, pdfs, has_dirs, act, settings))
                 }
             };
 
-            let Some((all_files, images, zips, pdfs, has_dirs, action, settings)) = selection else {
+            let Some((all_files, images, archives, pdfs, has_dirs, action, settings)) = selection else {
                 return;
             };
 
             let toast_handle = app.clone();
             thread::spawn(move || {
-                let payload = execute_wheel_action(
+                if let Some(payload) = execute_wheel_action(
                     &toast_handle,
                     &all_files,
                     &images,
-                    &zips,
+                    &archives,
                     &pdfs,
                     has_dirs,
                     action,
                     &settings,
-                );
-                record_recent_from_toast(&toast_handle, &payload);
-                show_toast(&toast_handle, payload);
+                ) {
+                    record_recent_from_toast(&toast_handle, &payload);
+                    show_toast(&toast_handle, payload);
+                }
             });
         }
     }
@@ -678,7 +727,7 @@ fn now_epoch_ms() -> u64 {
         .unwrap_or(0)
 }
 
-fn show_working_toast<R: Runtime>(app: &AppHandle<R>, title: &str, detail: &str) {
+pub(crate) fn show_working_toast<R: Runtime>(app: &AppHandle<R>, title: &str, detail: &str) {
     show_working_toast_throttled(app, title, detail, true);
 }
 
@@ -716,15 +765,15 @@ fn execute_wheel_action<R: Runtime>(
     app: &AppHandle<R>,
     all_files: &[std::path::PathBuf],
     images: &[std::path::PathBuf],
-    zips: &[std::path::PathBuf],
+    archives: &[std::path::PathBuf],
     pdfs: &[std::path::PathBuf],
     has_dirs: bool,
     action: WheelAction,
     settings: &UserSettings,
-) -> ToastPayload {
+) -> Option<ToastPayload> {
     let dest_note = dest_note_for_settings(settings);
 
-    match action {
+    let payload = match action {
         WheelAction::Convert(target) => {
             let total = images.len();
             if total >= 2 {
@@ -1218,118 +1267,252 @@ fn execute_wheel_action<R: Runtime>(
                 },
             }
         }
+        WheelAction::CompressDialog => {
+            let first = all_files.first()?;
+            let default_dir = output_dir_for_source(first, settings)
+                .or_else(|| first.parent().map(|p| p.to_path_buf()))
+                .unwrap_or_else(|| std::path::PathBuf::from("."));
+            let default_name = if all_files.len() == 1 {
+                if first.is_dir() {
+                    first
+                        .file_name()
+                        .and_then(|n| n.to_str())
+                        .unwrap_or("archive")
+                        .to_string()
+                } else {
+                    first
+                        .file_stem()
+                        .and_then(|n| n.to_str())
+                        .unwrap_or("archive")
+                        .to_string()
+                }
+            } else {
+                let base = if first.is_dir() {
+                    first.file_name().and_then(|n| n.to_str())
+                } else {
+                    first.file_stem().and_then(|n| n.to_str())
+                }
+                .unwrap_or("archive");
+                format!("{base}_archive")
+            };
+            let selection_summary = if all_files.len() == 1 {
+                let name = short_file_name(first);
+                if first.is_dir() {
+                    format!("{name} (folder)")
+                } else {
+                    name.to_string()
+                }
+            } else {
+                format!("{} items selected", all_files.len())
+            };
+
+            if let Some(state) = app.try_state::<Mutex<AppState>>() {
+                if let Ok(mut guard) = state.lock() {
+                    guard.pending_archive_dialog = Some(PendingArchiveDialog::Compress {
+                        inputs: all_files.to_vec(),
+                        default_dir,
+                        default_name,
+                        selection_summary,
+                    });
+                }
+            }
+            open_archive_dialog_window(app);
+            return None;
+        }
         WheelAction::ExtractToFolder | WheelAction::ExtractHere => {
             let mode = if matches!(action, WheelAction::ExtractToFolder) {
                 ExtractMode::ToFolder
             } else {
                 ExtractMode::Here
             };
-            let total = zips.len();
-            show_working_toast(
+            let override_dir = archives
+                .first()
+                .and_then(|p| output_dir_for_source(p, settings));
+            return run_extract_batch(app, archives, mode, override_dir, settings);
+        }
+        WheelAction::ExtractTo => {
+            let initial_dir = archives
+                .first()
+                .and_then(|p| output_dir_for_source(p, settings).or_else(|| p.parent().map(|d| d.to_path_buf())));
+            let picked = {
+                use tauri_plugin_dialog::DialogExt;
+                let mut dialog = app.dialog().file().set_title("Extract archive to…");
+                if let Some(ref dir) = initial_dir {
+                    if dir.is_dir() {
+                        dialog = dialog.set_directory(dir);
+                    }
+                }
+                dialog
+                    .blocking_pick_folder()
+                    .and_then(|fp| fp.into_path().ok())
+            };
+            let dest_dir = picked?;
+            let clean_dest = std::path::PathBuf::from(sanitize_custom_dir(&dest_dir.to_string_lossy()));
+            return run_extract_batch(app, archives, ExtractMode::Here, Some(clean_dest), settings);
+        }
+    };
+    Some(payload)
+}
+
+/// Extract a list of supported archives sequentially so any password-protected archive cleanly
+/// pauses the batch and opens the **Unlock Archive** dialog with its remaining queue intact.
+pub(crate) fn run_extract_batch<R: Runtime>(
+    app: &AppHandle<R>,
+    archives: &[std::path::PathBuf],
+    mode: ExtractMode,
+    override_output_dir: Option<std::path::PathBuf>,
+    settings: &UserSettings,
+) -> Option<ToastPayload> {
+    let total = archives.len();
+    if total == 0 {
+        return None;
+    }
+
+    show_working_toast(
+        app,
+        "Extracting archive",
+        if total == 1 {
+            "Extracting archive…"
+        } else {
+            "Extracting 1 of…"
+        },
+    );
+
+    let mut total_files_extracted = 0usize;
+    let mut last_dir: Option<std::path::PathBuf> = None;
+    let mut ok_count = 0usize;
+    let mut errors = Vec::new();
+
+    for (idx, archive) in archives.iter().enumerate() {
+        if total >= 2 {
+            show_working_toast_throttled(
                 app,
-                "Extracting ZIP",
-                if total == 1 {
-                    "Extracting archive…".to_string()
-                } else {
-                    format!("Extracting 0 of {total}…")
-                }
-                .as_str(),
+                "Extracting archives",
+                &format!("Extracting {} of {total}…", idx + 1),
+                true,
             );
-            let done_counter = AtomicUsize::new(0);
-            let results: Vec<_> = zips
-                .par_iter()
-                .map(|archive| {
-                    let options = ConvertOptions {
-                        quality: settings.output_quality,
-                        output_dir: output_dir_for_source(archive, settings),
-                    };
-                    let res = extract_zip_with_options(archive, mode, &options)
-                        .map_err(|err| format!("{}: {err}", short_file_name(archive)));
-                    if total >= 2 {
-                        let done = done_counter.fetch_add(1, Ordering::Relaxed) + 1;
-                        show_working_toast_throttled(
-                            app,
-                            "Extracting ZIP",
-                            &format!("Extracted {done} of {total}…"),
-                            done == total,
-                        );
-                    }
-                    res
-                })
-                .collect();
+        }
+        let options = ConvertOptions {
+            quality: settings.output_quality,
+            output_dir: override_output_dir
+                .clone()
+                .or_else(|| output_dir_for_source(archive, settings)),
+        };
 
-            let mut total_files_extracted = 0usize;
-            let mut last_dir: Option<std::path::PathBuf> = None;
-            let mut ok_count = 0usize;
-            let mut errors = Vec::new();
-            for r in results {
-                match r {
-                    Ok(report) => {
-                        ok_count += 1;
-                        total_files_extracted += report.file_count;
-                        last_dir = Some(report.output_dir);
-                    }
-                    Err(e) => errors.push(e),
-                }
+        match extract_archive_with_password(archive, mode, &options, None) {
+            Ok(report) => {
+                ok_count += 1;
+                total_files_extracted += report.file_count;
+                last_dir = Some(report.output_dir);
             }
-
-            if errors.is_empty() {
-                let file_word = if total_files_extracted == 1 {
-                    "file"
-                } else {
-                    "files"
+            Err(ConvertError::PasswordRequired) => {
+                commands::hide_toast(app.clone());
+                let dest_display = match (&options.output_dir, mode) {
+                    (Some(dir), ExtractMode::Here) => dir.to_string_lossy().into_owned(),
+                    (Some(dir), ExtractMode::ToFolder) => {
+                        let stem = archive
+                            .file_stem()
+                            .and_then(|s| s.to_str())
+                            .unwrap_or("extracted");
+                        dir.join(stem).to_string_lossy().into_owned()
+                    }
+                    (None, ExtractMode::Here) => archive
+                        .parent()
+                        .unwrap_or_else(|| std::path::Path::new("."))
+                        .to_string_lossy()
+                        .into_owned(),
+                    (None, ExtractMode::ToFolder) => {
+                        let stem = archive
+                            .file_stem()
+                            .and_then(|s| s.to_str())
+                            .unwrap_or("extracted");
+                        archive
+                            .parent()
+                            .unwrap_or_else(|| std::path::Path::new("."))
+                            .join(stem)
+                            .to_string_lossy()
+                            .into_owned()
+                    }
                 };
-                let title = if ok_count == 1 {
-                    format!("Extracted {total_files_extracted} {file_word}")
-                } else {
-                    format!("Extracted {ok_count} archives ({total_files_extracted} {file_word})")
-                };
-                let detail = if ok_count == 1 {
-                    last_dir
-                        .as_ref()
-                        .map(|d| short_file_name(d).to_string())
-                        .unwrap_or_else(|| "Opened folder ready".to_string())
-                } else {
-                    format!("Saved {total_files_extracted} {file_word}")
-                };
-                ToastPayload {
-                    kind: "success".to_string(),
-                    title,
-                    detail,
-                    theme: String::new(),
-                    reveal_path: last_dir.map(|d| d.to_string_lossy().into_owned()),
-                    persistent: false,
-                    action: None,
+                let remaining = archives[idx + 1..].to_vec();
+                if let Some(state) = app.try_state::<Mutex<AppState>>() {
+                    if let Ok(mut guard) = state.lock() {
+                        guard.pending_archive_dialog = Some(PendingArchiveDialog::Unlock {
+                            archive: archive.clone(),
+                            mode,
+                            output_dir: options.output_dir.clone(),
+                            dest_display,
+                            remaining_archives: remaining,
+                        });
+                    }
                 }
-            } else if ok_count > 0 {
-                ToastPayload {
-                    kind: "info".to_string(),
-                    title: format!("Extracted {ok_count}/{} archives", ok_count + errors.len()),
-                    detail: format_error_summary(&errors),
-                    theme: String::new(),
-                    reveal_path: last_dir.map(|d| d.to_string_lossy().into_owned()),
-                    persistent: false,
-                    action: None,
-                }
-            } else {
-                ToastPayload {
-                    kind: "error".to_string(),
-                    title: "Failed to extract ZIP".to_string(),
-                    detail: format_error_summary(&errors),
-                    theme: String::new(),
-                    reveal_path: None,
-                    persistent: false,
-                    action: None,
-                }
+                open_archive_dialog_window(app);
+                return None;
+            }
+            Err(err) => {
+                errors.push(format!("{}: {err}", short_file_name(archive)));
             }
         }
     }
+
+    let payload = if errors.is_empty() {
+        let file_word = if total_files_extracted == 1 {
+            "file"
+        } else {
+            "files"
+        };
+        let title = if ok_count == 1 {
+            format!("Extracted {total_files_extracted} {file_word}")
+        } else {
+            format!("Extracted {ok_count} archives ({total_files_extracted} {file_word})")
+        };
+        let detail = if ok_count == 1 {
+            last_dir
+                .as_ref()
+                .map(|d| short_file_name(d).to_string())
+                .unwrap_or_else(|| "Opened folder ready".to_string())
+        } else {
+            format!("Saved {total_files_extracted} {file_word}")
+        };
+        ToastPayload {
+            kind: "success".to_string(),
+            title,
+            detail,
+            theme: String::new(),
+            reveal_path: last_dir.map(|d| d.to_string_lossy().into_owned()),
+            persistent: false,
+            action: None,
+        }
+    } else if ok_count > 0 {
+        ToastPayload {
+            kind: "info".to_string(),
+            title: format!("Extracted {ok_count}/{} archives", ok_count + errors.len()),
+            detail: format_error_summary(&errors),
+            theme: String::new(),
+            reveal_path: last_dir.map(|d| d.to_string_lossy().into_owned()),
+            persistent: false,
+            action: None,
+        }
+    } else {
+        ToastPayload {
+            kind: "error".to_string(),
+            title: "Failed to extract archive".to_string(),
+            detail: format_error_summary(&errors),
+            theme: String::new(),
+            reveal_path: None,
+            persistent: false,
+            action: None,
+        }
+    };
+    Some(payload)
 }
 
-fn show_toast<R: Runtime>(app: &AppHandle<R>, mut payload: ToastPayload) {
+pub(crate) fn show_toast<R: Runtime>(app: &AppHandle<R>, mut payload: ToastPayload) {
+    let mut last_wheel_point = None;
     if let Some(state) = app.try_state::<Mutex<AppState>>() {
         if let Ok(guard) = state.lock() {
             payload.theme = guard.settings.theme.as_str().to_string();
+            last_wheel_point = guard.last_wheel_point;
         }
     }
     if payload.theme.is_empty() {
@@ -1337,10 +1520,13 @@ fn show_toast<R: Runtime>(app: &AppHandle<R>, mut payload: ToastPayload) {
     }
 
     if let Some(toast) = app.get_webview_window("toast") {
-        let clickable = payload.reveal_path.is_some() || payload.action.is_some();
-        let _ = toast.set_ignore_cursor_events(!clickable);
+        let interactive = !payload.persistent
+            && (payload.reveal_path.is_some()
+                || payload.action.is_some()
+                || payload.kind == "error");
+        let _ = toast.set_ignore_cursor_events(!interactive);
         if !TOAST_VISIBLE.swap(true, Ordering::AcqRel) {
-            position_toast_window(&toast);
+            position_toast_window(&toast, last_wheel_point);
             let _ = toast.show();
         }
         let _ = toast.emit("toast:show", payload);

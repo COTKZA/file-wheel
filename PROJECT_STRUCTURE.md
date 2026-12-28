@@ -31,19 +31,22 @@ file-wheel/
 │       ├── settings-preview.png       # README preview of the solid monochrome Settings window
 │       └── wheel-preview.png          # README preview of the 3-category Liquid Glass radial wheel
 ├── crates/                            # All workspace crates
-    ├── fw-converter/                  # Pure Rust library: offline image conversion, SVG rasterization, resizing, metadata stripping, PDF tools & ZIP (no Windows/Tauri dependency)
-    │   ├── Cargo.toml                 # Crate manifest (pure-Rust `image` v0.25, `lopdf` v0.34, `resvg` v0.45, `flate2`, `crc32fast`)
+    ├── fw-converter/                  # Pure Rust library: offline image conversion, SVG rasterization, resizing, metadata stripping, PDF tools, ZIP/7Z & optional RAR archiving
+    │   ├── Cargo.toml                 # Crate manifest (pure-Rust `image` v0.25, `lopdf` v0.34, `resvg` v0.45, `zip` v9, `sevenz-rust2` v0.30, `flate2`, `crc32fast`)
     │   ├── src/
-    │   │   ├── lib.rs                 # Public API re-exports (`convert_*`, `resize_*`, `strip_metadata_*`, `merge_pdfs_*`, `split_pdf_*`, `merge_*`, `extract_zip_*`, `is_svg_file`, `is_pdf_document`)
-    │   │   ├── error.rs               # `ConvertError` enum
+    │   │   ├── lib.rs                 # Public API re-exports (`convert_*`, `resize_*`, `strip_metadata_*`, `merge_pdfs_*`, `split_pdf_*`, `compress_with_options`, `extract_archive_with_password`, `merge_*`, `sanitize_archive_stem`, `is_svg_file`, `is_pdf_document`, `is_supported_archive`)
+    │   │   ├── error.rs               # `ConvertError` enum (including `PasswordRequired` and `InvalidPassword`)
     │   │   ├── imaging.rs             # EXIF auto-orient image decoder, `resvg` SVG rasterizer & RGBA-to-RGB8 flattening helpers
-    │   │   ├── naming.rs              # Non-colliding output filenames (`_1`, `_2`, `_merged`, suffixes), unique folders & optional subfolder creation
+    │   │   ├── naming.rs              # Non-colliding output filenames (`_1`, `_2`, `_merged`, suffixes), `sanitize_archive_stem`, unique folders & custom output paths
+    │   │   ├── archive/               # Multi-format compression category (`.zip`, `.7z`, optional `.rar`)
+    │   │   │   ├── mod.rs             # `ArchiveFormat`, `CompressOptions`, recursive collector, AES-256 `.zip` & LZMA2/AES-256 `.7z` writers
+    │   │   │   └── rar.rs             # Auto-detection & silent `CREATE_NO_WINDOW` wrapper for installed `WinRAR\Rar.exe` / `UnRAR.exe`
     │   │   ├── convert/               # Single/batch format conversion category
     │   │   │   ├── mod.rs             # `ConvertOptions`, `convert_file*`, and `convert_batch*` orchestration
     │   │   │   ├── format.rs          # `ImageFormat`, raster/SVG source detection, and source-extension hiding
     │   │   │   └── raster.rs          # Raster encoding & conversion (`PNG`, `JPG` quality, `WEBP` lossless, `ICO`, `BMP`)
-    │   │   ├── extract/               # Safe pure-Rust ZIP archive extraction category
-    │   │   │   └── mod.rs             # Central Directory reader (`STORE`/`DEFLATE`), CRC-32 check, Zip-Slip guard & 2 GiB cap
+    │   │   ├── extract/               # Safe archive extraction category (`.zip`, `.7z`, optional `.rar`)
+    │   │   │   └── mod.rs             # `extract_archive_with_password` (`zip` v9 + `sevenz-rust2` + optional `UnRAR`), AES-256/ZipCrypto unlock, Zip-Slip guard & 2 GiB cap
     │   │   ├── merge/                 # Multi-file merge & archive category
     │   │   │   ├── mod.rs             # `merge_to_pdf*` and `merge_to_zip*` orchestration
     │   │   │   ├── pdf.rs             # Single-page & multi-page PDF 1.4 image writer with configurable JPEG quality
@@ -69,9 +72,9 @@ file-wheel/
     └── fw-app/                        # Tauri v2 desktop app: Overlay Window, Toast, System Tray & NSIS Installer
         ├── build.rs                   # Tauri build script (`tauri_build::build()`)
         ├── Cargo.toml                 # App manifest (`fw-converter`, `fw-win32`, `tauri` v2, dialog, process, updater)
-        ├── tauri.conf.json            # Tauri v2 windows (`wheel`, `toast`, `settings`), NSIS `.exe` bundle, and updater config
+        ├── tauri.conf.json            # Tauri v2 windows (`wheel`, `toast`, `settings`, `archive`), NSIS `.exe` bundle, and updater config
         ├── capabilities/
-        │   └── default.json           # WebView capabilities for `wheel`, `toast`, and `settings` (`core`, `dialog`, `process`, `updater`)
+        │   └── default.json           # WebView capabilities for `wheel`, `toast`, `settings`, and `archive` (`core`, `dialog`, `process`, `updater`)
         ├── icons/                     # Application, installer, and tray icon assets
         │   ├── app/                   # App & taskbar icons (`icon.ico`, `icon.png`, `icon-paused.png`, `32x32`..`128x128@2x.png`, `source-icon.png`)
         │   ├── installer/             # Windows NSIS installer branding bitmaps (`nsis-header.bmp`, `nsis-sidebar.bmp`)
@@ -85,10 +88,12 @@ file-wheel/
         │   ├── state.rs               # Shared state (`AppState`, `UserSettings`, `ThemeMode`, `OutputLocation`), edge clamping & hit resolution
         │   └── tray.rs                # System Tray menu (`Pause / Resume`, `Settings`, `Theme: System/Dark/Light`, `Check for Updates`, `Quit`)
         └── ui/                        # WebView frontend (HTML / CSS / local SVG icons / vanilla ES modules)
+            ├── archive.html           # Solid monochrome Compress Archive & Password Required dialog (`440×548`)
             ├── index.html             # Radial wheel overlay page (`wheel` window) with Liquid Glass SVG defs
-            ├── settings.html          # Solid monochrome 2-tab Settings window (`General` & `Output`)
+            ├── settings.html          # Solid monochrome 4-tab Settings window (`General`, `Output`, `Recent`, `Updates`)
             ├── toast.html             # Bottom-right Toast notification page (`toast` window)
             ├── components/            # UI components and offline monochrome icon registry
+            │   ├── archive.js         # Archive dialog controller (name, `.zip`/`.7z`/`.rar` picker, destination, password show/hide & unlock retry)
             │   ├── icons.js           # Offline monochrome SVG icons (aligned with thesvg.org, inheriting `currentColor`)
             │   ├── radial-wheel.js    # Two-ring SVG wheel renderer (primary categories + expandable side sub-menus)
             │   ├── settings.js        # Settings controller (4 tabs, startup, hold delay, theme, quality, custom folder, Recent history, Updates/rollback & reset)

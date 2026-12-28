@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>File Wheel Archive</title>
+    <link rel="stylesheet" href="styles/theme.css" />
+  </head>
+  <body class="settings-page archive-page">
+    <main class="settings-app">
+      <header id="archive-header" class="settings-topbar">
+        <div class="settings-brand">
+          <span id="archive-header-icon" class="settings-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="4" width="18" height="16" rx="2.5" />
+              <path d="M12 4v9" />
+              <path d="M10.5 7h3M10.5 10h3" />
+              <rect x="9.5" y="13" width="5" height="4" rx="1" />
+            </svg>
+          </span>
+          <div class="settings-title-group">
+            <h1 id="archive-title" class="settings-title">Compress Archive</h1>
+            <p id="archive-subtitle" class="settings-subtitle">Choose name, format, and destination</p>
+          </div>
+        </div>
+
+        <button id="archive-close" class="settings-close" type="button" aria-label="Close dialog">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <path d="M18 6L6 18M6 6l12 12" />
+          </svg>
+        </button>
+      </header>
+
+      <div class="settings-content archive-content">
+        <!-- Compress Archive Mode -->
+        <section id="view-compress" class="settings-panel">
+          <div class="settings-item settings-item-stacked archive-item">
+            <label class="archive-label" for="compress-name">File name</label>
+            <div class="archive-name-row">
+              <input
+                id="compress-name"
+                class="archive-input"
+                type="text"
+                placeholder="archive"
+                autocomplete="off"
+                spellcheck="false"
+              />
+              <span id="compress-ext-badge" class="archive-ext-badge">.zip</span>
+            </div>
+          </div>
+
+          <div class="settings-item settings-item-stacked archive-item">
+            <span class="archive-label">Format</span>
+            <div class="settings-seg settings-seg-3 archive-format-seg" role="radiogroup" aria-label="Archive format">
+              <button class="settings-seg-btn settings-seg-btn-quality is-active" type="button" role="radio" aria-checked="true" tabindex="0" data-archive-format="zip">
+                <span class="seg-main">.zip</span>
+                <span class="seg-sub">Standard</span>
+              </button>
+              <button class="settings-seg-btn settings-seg-btn-quality" type="button" role="radio" aria-checked="false" tabindex="-1" data-archive-format="7z">
+                <span class="seg-main">.7z</span>
+                <span class="seg-sub">Compact</span>
+              </button>
+              <button id="format-rar-btn" class="settings-seg-btn settings-seg-btn-quality" type="button" role="radio" aria-checked="false" tabindex="-1" data-archive-format="rar">
+                <span class="seg-main">.rar</span>
+                <span id="format-rar-sub" class="seg-sub">WinRAR</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="settings-item settings-item-stacked archive-item">
+            <div class="archive-dest-head">
+              <span class="archive-label">Destination</span>
+              <button id="compress-reset-dir-btn" class="archive-link-btn" type="button" hidden>Reset to same folder</button>
+            </div>
+            <div class="archive-dest-row">
+              <div id="compress-dest-path" class="settings-folder-path archive-dest-path" title=""></div>
+              <button id="compress-browse-btn" class="settings-btn-secondary archive-browse-btn" type="button">Browse…</button>
+            </div>
+          </div>
+
+          <div class="settings-item settings-item-stacked archive-item">
+            <label class="archive-label" for="compress-password">Password <span class="archive-label-muted">(optional)</span></label>
+            <div class="archive-pw-row">
+              <input
+                id="compress-password"
+                class="archive-input"
+                type="password"
+                placeholder="Leave blank for no password"
+                autocomplete="new-password"
+              />
+              <button id="compress-pw-toggle" class="archive-pw-toggle" type="button" aria-label="Show password" aria-pressed="false">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z" />
+                  <circle cx="12" cy="12" r="3" />
+                </svg>
+              </button>
+            </div>
+            <p id="compress-pw-hint" class="archive-hint">Uses AES-256 encryption when a password is set.</p>
+          </div>
+        </section>
+
+        <!-- Unlock Archive Mode -->
+        <section id="view-unlock" class="settings-panel" hidden>
+          <div class="settings-item archive-unlock-info">
+            <span class="settings-item-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="4" y="11" width="16" height="10" rx="2" />
+                <path d="M8 11V7a4 4 0 0 1 8 0v4" />
+              </svg>
+            </span>
+            <div class="settings-item-copy">
+              <div id="unlock-archive-name" class="settings-item-title">archive.zip</div>
+              <div id="unlock-dest-path" class="settings-item-desc">Extracting to destination folder</div>
+            </div>
+          </div>
+
+          <div class="settings-item settings-item-stacked archive-item">
+            <label class="archive-label" for="unlock-password">Password</label>
+            <div class="archive-pw-row">
+              <input
+                id="unlock-password"
+                class="archive-input"
+                type="password"
+                placeholder="Enter archive password"
+                autocomplete="off"
+              />
+              <button id="unlock-pw-toggle" class="archive-pw-toggle" type="button" aria-label="Show password" aria-pressed="false">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z" />
+                  <circle cx="12" cy="12" r="3" />
+                </svg>
+              </button>
+            </div>
+            <p class="archive-hint">Your password stays in memory and is never saved to disk.</p>
+          </div>
+        </section>
+
+        <div id="archive-error" class="settings-feedback archive-error" role="alert" hidden></div>
+      </div>
+
+      <footer class="settings-footer">
+        <button id="archive-cancel" class="settings-btn-ghost" type="button">Cancel</button>
+        <button id="archive-submit" class="settings-btn-primary" type="button">Compress</button>
+      </footer>
+    </main>
+
+    <script type="module" src="components/archive.js"></script>
+  </body>
+</html>

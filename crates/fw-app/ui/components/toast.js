@@ -12,6 +12,7 @@ let hideTimer = null;
 let closeWindowTimer = null;
 let currentRevealPath = null;
 let currentAction = null;
+let isPersistent = false;
 let isHovered = false;
 
 function clearTimers() {
@@ -71,7 +72,7 @@ function activateCurrentToast() {
     actionEl.hidden = true;
   }
   if (actionToRun === "open_updates") {
-    invokeCommand("open_settings_tab", { tab: "tab-updates" });
+    invokeCommand("open_settings_tab", { tab: "tab-updates", autoCheck: true });
   } else if (pathToReveal) {
     invokeCommand("reveal_in_explorer", { path: pathToReveal });
   }
@@ -87,6 +88,7 @@ function showToast(payload) {
 
   const kind = payload.kind || "info";
   const persistent = Boolean(payload.persistent);
+  isPersistent = persistent;
   cardEl.dataset.kind = kind;
   iconEl.classList.toggle("is-spinning", kind === "working");
   iconEl.innerHTML = getStatusIconSvg(kind);
@@ -102,12 +104,15 @@ function showToast(payload) {
   });
 
   if (!persistent) {
-    scheduleDismiss(currentRevealPath || currentAction ? 3600 : 2800);
+    const duration =
+      kind === "error" ? 5000 : currentRevealPath || currentAction ? 3600 : 2800;
+    scheduleDismiss(duration);
   }
 }
 
 cardEl.addEventListener("mouseenter", () => {
-  if (!currentRevealPath && !currentAction) return;
+  if (isPersistent) return;
+  if (!currentRevealPath && !currentAction && cardEl.dataset.kind !== "error") return;
   isHovered = true;
   clearTimers();
 });

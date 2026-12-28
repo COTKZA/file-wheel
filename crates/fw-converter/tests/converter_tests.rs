@@ -4,11 +4,12 @@ use std::path::{Path, PathBuf};
 
 use flate2::read::DeflateDecoder;
 use fw_converter::{
-    convert_batch, convert_file, convert_file_with_options, extract_zip_with_options,
-    is_pdf_document, is_svg_file, is_zip_archive, merge_pdfs_with_options, merge_to_pdf,
-    merge_to_pdf_with_options, merge_to_zip, merge_to_zip_with_options, resize_file_with_options,
-    split_pdf_with_options, strip_metadata_with_options, unique_output_path, ConvertOptions,
-    ExtractMode, ImageFormat, ResizePreset,
+    compress_with_options, convert_batch, convert_file, convert_file_with_options,
+    extract_archive_with_password, extract_zip_with_options, is_7z_archive, is_pdf_document,
+    is_svg_file, is_zip_archive, merge_pdfs_with_options, merge_to_pdf, merge_to_pdf_with_options,
+    merge_to_zip, merge_to_zip_with_options, resize_file_with_options, sanitize_archive_stem,
+    split_pdf_with_options, strip_metadata_with_options, unique_output_path, ArchiveFormat,
+    CompressOptions, ConvertError, ConvertOptions, ExtractMode, ImageFormat, ResizePreset,
 };
 use image::{ImageFormat as ImgFormat, Rgba, RgbaImage};
 
@@ -505,7 +506,10 @@ fn extract_rejects_zip_slip_crc_mismatch_and_encrypted_entries() {
 
     let enc_zip = dir.join("encrypted.zip");
     fs::write(&enc_zip, build_synthetic_zip("secret.txt", b"hidden", 0x0001, false)).unwrap();
-    assert!(extract_zip_with_options(&enc_zip, ExtractMode::ToFolder, &ConvertOptions::default()).is_err());
+    let enc_err = extract_zip_with_options(&enc_zip, ExtractMode::ToFolder, &ConvertOptions::default())
+        .expect_err("encrypted ZIP without password must fail");
+    assert!(matches!(enc_err, ConvertError::PasswordRequired));
+    assert!(!dir.join("encrypted").exists(), "must not leave empty folder on PasswordRequired");
 
     let _ = fs::remove_dir_all(&dir);
 }
@@ -883,4 +887,207 @@ fn parallel_conversions_with_same_filename_never_overwrite() {
     }
 
     let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn compress_zip_with_aes256_password_requires_password_and_extracts() {
+    let dir = std::env::temp_dir().join("fw_converter_zip_aes256_test");
+    let _ = fs::remove_dir_all(&dir);
+    let src_dir = dir.join("SecretFolder");
+    let nested = src_dir.join("ไทย");
+    let empty_dir = src_dir.join("empty");
+    fs::create_dir_all(&nested).unwrap();
+    fs::create_dir_all(&empty_dir).unwrap();
+    fs::write(src_dir.join("top.txt"), b"top secret").unwrap();
+    fs::write(nested.join("ข้อความ.txt"), "รหัสผ่านปลอดภัย".as_bytes()).unwrap();
+
+    let out_dir = dir.join("archives");
+    let archive_path = compress_with_options(
+        std::slice::from_ref(&src_dir),
+        &CompressOptions {
+            output_dir: out_dir.clone(),
+            archive_name: "vault.zip".to_string(),
+            format: ArchiveFormat::Zip,
+            password: Some("FileWheel#2026".to_string()),
+        },
+    )
+    .expect("AES-256 ZIP compression should succeed");
+    assert_eq!(archive_path, out_dir.join("vault.zip"));
+    assert!(archive_path.exists());
+
+    // Without password -> PasswordRequired and no empty folder created.
+    let err_no_pw = extract_archive_with_password(
+        &archive_path,
+        ExtractMode::ToFolder,
+        &ConvertOptions::default(),
+        None,
+    )
+    .expect_err("locked ZIP must require password");
+    assert!(matches!(err_no_pw, ConvertError::PasswordRequired));
+    assert!(!out_dir.join("vault").exists());
+
+    // Wrong password -> InvalidPassword and no empty folder created.
+    let err_bad_pw = extract_archive_with_password(
+        &archive_path,
+        ExtractMode::ToFolder,
+        &ConvertOptions::default(),
+        Some("wrong-pass"),
+    )
+    .expect_err("wrong password must fail");
+    assert!(matches!(err_bad_pw, ConvertError::InvalidPassword));
+    assert!(!out_dir.join("vault").exists());
+
+    // Correct password -> extracts nested files, Thai names, and empty folder.
+    let report = extract_archive_with_password(
+        &archive_path,
+        ExtractMode::ToFolder,
+        &ConvertOptions::default(),
+        Some("FileWheel#2026"),
+    )
+    .expect("correct password should extract");
+    assert_eq!(report.file_count, 2);
+    assert_eq!(
+        fs::read(report.output_dir.join("SecretFolder").join("top.txt")).unwrap(),
+        b"top secret"
+    );
+    assert_eq!(
+        fs::read(
+            report
+                .output_dir
+                .join("SecretFolder")
+                .join("ไทย")
+                .join("ข้อความ.txt")
+        )
+        .unwrap(),
+        "รหัสผ่านปลอดภัย".as_bytes()
+    );
+    assert!(report.output_dir.join("SecretFolder").join("empty").is_dir());
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn compress_7z_plain_and_encrypted_round_trip() {
+    let dir = std::env::temp_dir().join("fw_converter_7z_test");
+    let _ = fs::remove_dir_all(&dir);
+    let src_dir = dir.join("Docs");
+    fs::create_dir_all(&src_dir).unwrap();
+    let payload = "Compact 7z content! ".repeat(20);
+    fs::write(src_dir.join("notes.txt"), payload.as_bytes()).unwrap();
+
+    // Plain 7z
+    let plain_7z = compress_with_options(
+        std::slice::from_ref(&src_dir),
+        &CompressOptions {
+            output_dir: dir.join("out"),
+            archive_name: "docs_plain".to_string(),
+            format: ArchiveFormat::SevenZ,
+            password: None,
+        },
+    )
+    .expect("plain 7z compression should succeed");
+    assert!(is_7z_archive(&plain_7z));
+    let plain_report = extract_archive_with_password(
+        &plain_7z,
+        ExtractMode::ToFolder,
+        &ConvertOptions::default(),
+        None,
+    )
+    .expect("plain 7z extraction should succeed");
+    assert_eq!(plain_report.file_count, 1);
+    assert_eq!(
+        fs::read(plain_report.output_dir.join("Docs").join("notes.txt")).unwrap(),
+        payload.as_bytes()
+    );
+
+    // AES-256 encrypted 7z
+    let enc_7z = compress_with_options(
+        std::slice::from_ref(&src_dir),
+        &CompressOptions {
+            output_dir: dir.join("out"),
+            archive_name: "docs_locked".to_string(),
+            format: ArchiveFormat::SevenZ,
+            password: Some("Secret7z!".to_string()),
+        },
+    )
+    .expect("encrypted 7z compression should succeed");
+
+    let no_pw = extract_archive_with_password(
+        &enc_7z,
+        ExtractMode::ToFolder,
+        &ConvertOptions::default(),
+        None,
+    )
+    .expect_err("encrypted 7z without password must fail");
+    assert!(matches!(no_pw, ConvertError::PasswordRequired));
+    assert!(!dir.join("out").join("docs_locked").exists());
+
+    let bad_pw = extract_archive_with_password(
+        &enc_7z,
+        ExtractMode::ToFolder,
+        &ConvertOptions::default(),
+        Some("wrong"),
+    )
+    .expect_err("encrypted 7z with wrong password must fail");
+    assert!(matches!(bad_pw, ConvertError::InvalidPassword));
+    assert!(!dir.join("out").join("docs_locked").exists());
+
+    let ok_report = extract_archive_with_password(
+        &enc_7z,
+        ExtractMode::ToFolder,
+        &ConvertOptions::default(),
+        Some("Secret7z!"),
+    )
+    .expect("encrypted 7z with right password should extract");
+    assert_eq!(ok_report.file_count, 1);
+    assert_eq!(
+        fs::read(ok_report.output_dir.join("Docs").join("notes.txt")).unwrap(),
+        payload.as_bytes()
+    );
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn extract_to_custom_dir_extracts_directly_without_collisions() {
+    let dir = std::env::temp_dir().join("fw_converter_extract_to_test");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+
+    let src = dir.join("hello.txt");
+    fs::write(&src, b"custom dest content").unwrap();
+    let zip_path = merge_to_zip(std::slice::from_ref(&src)).unwrap();
+
+    let dest = dir.join("CustomDest");
+    fs::create_dir_all(&dest).unwrap();
+    fs::write(dest.join("hello.txt"), b"existing").unwrap();
+
+    let report = extract_archive_with_password(
+        &zip_path,
+        ExtractMode::Here,
+        &ConvertOptions {
+            quality: 90,
+            output_dir: Some(dest.clone()),
+        },
+        None,
+    )
+    .expect("extract to custom dir should succeed");
+    assert_eq!(report.output_dir, dest);
+    assert_eq!(report.file_count, 1);
+    assert_eq!(fs::read(dest.join("hello.txt")).unwrap(), b"existing");
+    assert_eq!(fs::read(dest.join("hello_1.txt")).unwrap(), b"custom dest content");
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn sanitize_archive_stem_strips_invalid_windows_chars_and_reserved_names() {
+    assert_eq!(
+        sanitize_archive_stem("my<>:\"/\\|?*archive...  "),
+        Some("myarchive".to_string())
+    );
+    assert_eq!(sanitize_archive_stem("CON"), Some("_CON".to_string()));
+    assert_eq!(sanitize_archive_stem("nul.backup"), Some("_nul.backup".to_string()));
+    assert_eq!(sanitize_archive_stem("งานออกแบบ 2026"), Some("งานออกแบบ 2026".to_string()));
+    assert_eq!(sanitize_archive_stem("   ***...  "), None);
 }

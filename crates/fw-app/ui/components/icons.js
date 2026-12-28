@@ -21,6 +21,12 @@ const CATEGORY_ICONS = {
     <path d="M4 12l8 4.5 8-4.5"/>
     <path d="M4 16.5L12 21l8-4.5"/>
   </svg>`,
+  archive: `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="3" y="4" width="18" height="16" rx="2.5"/>
+    <path d="M12 4v9"/>
+    <path d="M10.5 7h3M10.5 10h3"/>
+    <rect x="9.5" y="13" width="5" height="4" rx="1"/>
+  </svg>`,
   extract: `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
     <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
     <polyline points="17 8 12 3 7 8"/>
@@ -104,6 +110,17 @@ const FORMAT_ICONS = {
     <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
     <polyline points="7 10 12 15 17 10"/>
     <line x1="12" y1="15" x2="12" y2="3"/>
+  </svg>`,
+  "extract-to": `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>
+    <polyline points="12 12 16 12 16 16"/>
+    <line x1="10" y1="18" x2="16" y2="12"/>
+  </svg>`,
+  "compress-dialog": `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="3" y="4" width="18" height="16" rx="2.5"/>
+    <path d="M8 9h8"/>
+    <rect x="9.5" y="12.5" width="5" height="4.5" rx="1"/>
+    <path d="M10.75 12.5v-1a1.25 1.25 0 0 1 2.5 0v1"/>
   </svg>`,
   "strip-exif": `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
     <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>

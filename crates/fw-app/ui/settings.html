@@ -20,17 +20,31 @@
           <div class="settings-title-group">
             <div class="settings-title-row">
               <h1 class="settings-title">Settings</h1>
-              <span id="settings-version" class="settings-version">v0.7.0</span>
+              <span id="settings-version" class="settings-version">v0.8.0</span>
             </div>
             <p class="settings-subtitle">File Wheel</p>
           </div>
         </div>
 
-        <button id="settings-close" class="settings-close" type="button" aria-label="Close settings">
-          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-            <path d="M18 6L6 18M6 6l12 12" />
-          </svg>
-        </button>
+        <div class="settings-topbar-actions">
+          <button
+            id="settings-github"
+            class="settings-close"
+            type="button"
+            title="GitHub (COTKZA/file-wheel)"
+            aria-label="Open File Wheel on GitHub"
+          >
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">
+              <path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.1.79-.25.79-.56 0-.28-.01-1.02-.02-2-3.2.7-3.88-1.54-3.88-1.54-.52-1.33-1.28-1.69-1.28-1.69-1.04-.71.08-.7.08-.7 1.15.08 1.76 1.18 1.76 1.18 1.03 1.76 2.7 1.25 3.36.96.1-.74.4-1.25.73-1.54-2.56-.29-5.25-1.28-5.25-5.7 0-1.26.45-2.29 1.18-3.09-.12-.29-.51-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.78 0c2.2-1.49 3.17-1.18 3.17-1.18.62 1.59.23 2.76.11 3.05.74.8 1.18 1.83 1.18 3.09 0 4.43-2.69 5.41-5.26 5.69.41.36.78 1.06.78 2.14 0 1.54-.01 2.79-.01 3.17 0 .31.21.67.8.56A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5z" />
+            </svg>
+          </button>
+
+          <button id="settings-close" class="settings-close" type="button" aria-label="Close settings">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+              <path d="M18 6L6 18M6 6l12 12" />
+            </svg>
+          </button>
+        </div>
       </header>
 
       <nav class="settings-tabs settings-tabs-4" role="tablist" aria-label="Settings sections">
@@ -277,7 +291,7 @@
                 <div class="settings-item-title">Installed Version</div>
                 <div id="update-status-desc" class="settings-item-desc">Check GitHub Releases for newer signed builds.</div>
               </div>
-              <span id="update-current-pill" class="settings-value-pill">v0.7.0</span>
+              <span id="update-current-pill" class="settings-value-pill">v0.8.0</span>
             </div>
 
             <div class="settings-update-actions">

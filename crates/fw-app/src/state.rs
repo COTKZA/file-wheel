@@ -241,6 +241,26 @@ pub struct WheelHoverState {
     pub hovered_sub_index: Option<usize>,
 }
 
+/// In-memory payload backing the Solid Monochrome **Compress / Unlock** dialog window.
+///
+/// Never serialized or persisted to disk so passwords never touch storage.
+#[derive(Debug, Clone)]
+pub enum PendingArchiveDialog {
+    Compress {
+        inputs: Vec<PathBuf>,
+        default_dir: PathBuf,
+        default_name: String,
+        selection_summary: String,
+    },
+    Unlock {
+        archive: PathBuf,
+        mode: fw_converter::ExtractMode,
+        output_dir: Option<PathBuf>,
+        dest_display: String,
+        remaining_archives: Vec<PathBuf>,
+    },
+}
+
 /// Shared runtime state for the File Wheel app.
 #[derive(Debug, Default)]
 pub struct AppState {
@@ -248,11 +268,13 @@ pub struct AppState {
     pub settings: UserSettings,
     pub active_files: Vec<PathBuf>,
     pub active_images: Vec<PathBuf>,
-    pub active_zips: Vec<PathBuf>,
+    pub active_archives: Vec<PathBuf>,
     pub active_pdfs: Vec<PathBuf>,
     pub has_dirs: bool,
     pub category_slots: Vec<WheelCategorySlot>,
     pub recent_history: Vec<RecentItem>,
+    pub pending_archive_dialog: Option<PendingArchiveDialog>,
+    pub last_wheel_point: Option<(i32, i32)>,
     pub click_pos: Option<(i32, i32)>,
     pub origin_pos: Option<(i32, i32)>,
     pub origin_scale: f64,
@@ -269,7 +291,7 @@ impl AppState {
     pub fn clear_session(&mut self) {
         self.active_files.clear();
         self.active_images.clear();
-        self.active_zips.clear();
+        self.active_archives.clear();
         self.active_pdfs.clear();
         self.has_dirs = false;
         self.category_slots.clear();
@@ -441,21 +463,25 @@ mod tests {
         vec![
             WheelCategorySlot {
                 category: WheelCategory::Extract,
-                actions: vec![WheelAction::ExtractToFolder, WheelAction::ExtractHere],
+                actions: vec![
+                    WheelAction::ExtractToFolder,
+                    WheelAction::ExtractHere,
+                    WheelAction::ExtractTo,
+                ],
                 center_angle_rad: PI,
                 inner_start_rad: PI / 2.0,
                 inner_end_rad: 3.0 * PI / 2.0,
-                fan_span_rad: 104.0 * deg,
+                fan_span_rad: 120.0 * deg,
                 fan_clockwise: false,
                 hint: "Slide left",
             },
             WheelCategorySlot {
                 category: WheelCategory::Merge,
-                actions: vec![WheelAction::MergeZip],
+                actions: vec![WheelAction::MergeZip, WheelAction::CompressDialog],
                 center_angle_rad: 0.0,
                 inner_start_rad: -PI / 2.0,
                 inner_end_rad: PI / 2.0,
-                fan_span_rad: 84.0 * deg,
+                fan_span_rad: 104.0 * deg,
                 fan_clockwise: true,
                 hint: "Slide right",
             },
@@ -466,11 +492,15 @@ mod tests {
         let deg = PI / 180.0;
         vec![WheelCategorySlot {
             category: WheelCategory::Extract,
-            actions: vec![WheelAction::ExtractToFolder, WheelAction::ExtractHere],
+            actions: vec![
+                WheelAction::ExtractToFolder,
+                WheelAction::ExtractHere,
+                WheelAction::ExtractTo,
+            ],
             center_angle_rad: 0.0,
-            inner_start_rad: -PI / 2.0 + 0.06,
-            inner_end_rad: 1.5 * PI - 0.06,
-            fan_span_rad: 104.0 * deg,
+            inner_start_rad: -PI / 2.0,
+            inner_end_rad: PI / 2.0,
+            fan_span_rad: 120.0 * deg,
             fan_clockwise: true,
             hint: "Slide right",
         }]
@@ -554,20 +584,26 @@ mod tests {
             active_category: Some(WheelCategory::Extract),
             hovered_sub_index: None,
         };
-        let to_folder = resolve_radial_hover(-170.0, -50.0, &zip2, ex_prev);
+        let to_folder = resolve_radial_hover(-170.0, -95.0, &zip2, ex_prev);
         assert_eq!(to_folder.active_category, Some(WheelCategory::Extract));
         assert_eq!(to_folder.hovered_sub_index, Some(0));
 
-        let here = resolve_radial_hover(-170.0, 50.0, &zip2, ex_prev);
+        let here = resolve_radial_hover(-180.0, 0.0, &zip2, ex_prev);
         assert_eq!(here.hovered_sub_index, Some(1));
+
+        let pick_dest = resolve_radial_hover(-170.0, 95.0, &zip2, ex_prev);
+        assert_eq!(pick_dest.hovered_sub_index, Some(2));
 
         let single = single_extract_slot();
         let inner = resolve_radial_hover(-80.0, 0.0, &single, WheelHoverState::default());
         assert_eq!(inner.active_category, Some(WheelCategory::Extract));
         assert_eq!(inner.hovered_sub_index, None);
 
-        let outer_top = resolve_radial_hover(170.0, -50.0, &single, inner);
+        let outer_top = resolve_radial_hover(170.0, -95.0, &single, inner);
         assert_eq!(outer_top.hovered_sub_index, Some(0));
+
+        let outer_bottom = resolve_radial_hover(170.0, 95.0, &single, inner);
+        assert_eq!(outer_bottom.hovered_sub_index, Some(2));
     }
 
     #[test]

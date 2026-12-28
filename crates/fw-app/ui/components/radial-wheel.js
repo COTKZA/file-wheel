@@ -98,9 +98,10 @@ function renderWheel(payload) {
 
     const catContent = document.createElement("div");
     catContent.className = "wheel-cat-content";
+    const catLabelText = singleCategory ? `${cat.label} ›` : cat.label;
     catContent.innerHTML = `
       <span class="wheel-cat-icon">${getCategoryIconSvg(cat.id)}</span>
-      <span class="wheel-cat-label">${cat.label}</span>
+      <span class="wheel-cat-label">${catLabelText}</span>
     `;
     catFo.appendChild(catContent);
     catGroup.appendChild(catFo);

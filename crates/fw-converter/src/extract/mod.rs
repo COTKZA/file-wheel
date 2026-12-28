@@ -1,38 +1,27 @@
-use std::fs;
+use std::fs::{self, File};
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
-use crc32fast::Hasher;
-use flate2::read::DeflateDecoder;
-use rayon::prelude::*;
+use sevenz_rust2::{ArchiveReader, Password};
+use zip::result::ZipError;
+use zip::ZipArchive;
 
 use crate::naming::{reserve_unique_file_path, unique_dir_in_dir};
 use crate::{ConvertError, ConvertOptions};
 
-const SIG_LOCAL_FILE_HEADER: u32 = 0x0403_4b50;
-const SIG_CENTRAL_DIR_HEADER: u32 = 0x0201_4b50;
-const SIG_END_OF_CENTRAL_DIR: u32 = 0x0605_4b50;
-
-const FLAG_ENCRYPTED: u16 = 0x0001;
-const METHOD_STORE: u16 = 0;
-const METHOD_DEFLATE: u16 = 8;
-
 /// Maximum total uncompressed bytes extracted from a single archive (2 GiB zip-bomb guard).
 const MAX_EXTRACT_BYTES: u64 = 2 * 1024 * 1024 * 1024;
-/// Maximum EOCD search tail: 22-byte fixed record + 65,535-byte comment field.
-const MAX_EOCD_SEARCH_LEN: usize = 22 + u16::MAX as usize;
 
-/// Destination mode when extracting a `.zip` archive.
+/// Destination mode when extracting an archive.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ExtractMode {
     /// Extract into a new collision-safe subfolder named after the archive stem.
     ToFolder,
-    /// Extract directly beside the archive (or configured output folder), keeping collisions safe.
+    /// Extract directly into the destination folder (or beside the archive), keeping collisions safe.
     Here,
 }
 
-/// Summary returned after successfully extracting a `.zip` archive.
+/// Summary returned after successfully extracting an archive.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ExtractReport {
     pub output_dir: PathBuf,
@@ -41,65 +30,42 @@ pub struct ExtractReport {
 
 /// Check whether `path` has a `.zip` extension (case-insensitive).
 pub fn is_zip_archive(path: &Path) -> bool {
+    has_ext(path, "zip")
+}
+
+/// Check whether `path` has a `.7z` extension (case-insensitive).
+pub fn is_7z_archive(path: &Path) -> bool {
+    has_ext(path, "7z")
+}
+
+/// Check whether `path` has a `.rar` extension (case-insensitive).
+pub fn is_rar_archive(path: &Path) -> bool {
+    has_ext(path, "rar")
+}
+
+/// Check whether `path` is an archive format File Wheel can extract right now.
+///
+/// `.zip` and `.7z` are always supported offline; `.rar` is enabled when `UnRAR.exe` / `Rar.exe`
+/// is detected on the system.
+pub fn is_supported_archive(path: &Path) -> bool {
+    is_zip_archive(path)
+        || is_7z_archive(path)
+        || (is_rar_archive(path) && crate::archive::rar::is_rar_extraction_available())
+}
+
+fn has_ext(path: &Path, expected: &str) -> bool {
     path.extension()
         .and_then(|e| e.to_str())
-        .map(|ext| ext.eq_ignore_ascii_case("zip"))
+        .map(|ext| ext.eq_ignore_ascii_case(expected))
         .unwrap_or(false)
 }
 
-struct CdEntry {
-    name: String,
-    is_dir: bool,
-    method: u16,
-    crc32: u32,
-    comp_size: u32,
-    local_header_offset: u32,
-}
-
-fn read_u16_le(bytes: &[u8], offset: usize) -> Result<u16, ConvertError> {
-    let slice = bytes
-        .get(offset..offset + 2)
-        .ok_or_else(|| ConvertError::Decode("unexpected end of ZIP archive".to_string()))?;
-    Ok(u16::from_le_bytes([slice[0], slice[1]]))
-}
-
-fn read_u32_le(bytes: &[u8], offset: usize) -> Result<u32, ConvertError> {
-    let slice = bytes
-        .get(offset..offset + 4)
-        .ok_or_else(|| ConvertError::Decode("unexpected end of ZIP archive".to_string()))?;
-    Ok(u32::from_le_bytes([slice[0], slice[1], slice[2], slice[3]]))
-}
-
-fn find_eocd(bytes: &[u8]) -> Result<usize, ConvertError> {
-    if bytes.len() < 22 {
-        return Err(ConvertError::Decode("file is not a valid ZIP archive".to_string()));
-    }
-    let min_pos = bytes.len().saturating_sub(MAX_EOCD_SEARCH_LEN);
-    let max_pos = bytes.len() - 22;
-    let mut pos = max_pos;
-    loop {
-        if bytes[pos..pos + 4] == SIG_END_OF_CENTRAL_DIR.to_le_bytes() {
-            let comment_len = read_u16_le(bytes, pos + 20)? as usize;
-            if pos + 22 + comment_len == bytes.len() {
-                return Ok(pos);
-            }
-        }
-        if pos == min_pos {
-            break;
-        }
-        pos -= 1;
-    }
-    Err(ConvertError::Decode(
-        "could not find ZIP end-of-central-directory record".to_string(),
-    ))
-}
-
-fn sanitize_zip_entry_path(raw: &str) -> Result<Option<PathBuf>, ConvertError> {
+fn sanitize_archive_entry_path(raw: &str) -> Result<Option<PathBuf>, ConvertError> {
     if raw.contains('\0') || raw.contains(':') {
-        return Err(ConvertError::Decode("unsafe path in ZIP archive".to_string()));
+        return Err(ConvertError::Decode("unsafe path in archive".to_string()));
     }
     if raw.starts_with('/') || raw.starts_with('\\') {
-        return Err(ConvertError::Decode("unsafe path in ZIP archive".to_string()));
+        return Err(ConvertError::Decode("unsafe path in archive".to_string()));
     }
 
     let mut clean = PathBuf::new();
@@ -108,7 +74,7 @@ fn sanitize_zip_entry_path(raw: &str) -> Result<Option<PathBuf>, ConvertError> {
             continue;
         }
         if segment == ".." {
-            return Err(ConvertError::Decode("unsafe path in ZIP archive".to_string()));
+            return Err(ConvertError::Decode("unsafe path in archive".to_string()));
         }
         clean.push(segment);
     }
@@ -120,93 +86,11 @@ fn sanitize_zip_entry_path(raw: &str) -> Result<Option<PathBuf>, ConvertError> {
     }
 }
 
-/// Extract a PKZIP archive using its Central Directory (supports Data Descriptors, UTF-8 names,
-/// STORE and DEFLATE). Rejects encrypted entries, ZIP64 archives, Zip-Slip paths, and CRC mismatches.
-pub fn extract_zip_with_options(
+fn resolve_dest_root(
     archive: &Path,
     mode: ExtractMode,
     options: &ConvertOptions,
-) -> Result<ExtractReport, ConvertError> {
-    if !archive.exists() {
-        return Err(ConvertError::FileNotFound(archive.to_path_buf()));
-    }
-
-    let bytes = fs::read(archive)?;
-    let eocd_pos = find_eocd(&bytes)?;
-
-    let entry_count = read_u16_le(&bytes, eocd_pos + 10)?;
-    let cd_size = read_u32_le(&bytes, eocd_pos + 12)?;
-    let cd_offset = read_u32_le(&bytes, eocd_pos + 16)?;
-
-    if entry_count == u16::MAX || cd_size == u32::MAX || cd_offset == u32::MAX {
-        return Err(ConvertError::UnsupportedFormat(
-            "ZIP64 archives are not supported".to_string(),
-        ));
-    }
-
-    // Parse and validate every Central Directory entry before writing to disk.
-    let mut entries = Vec::with_capacity(entry_count as usize);
-    let mut pos = cd_offset as usize;
-    let cd_end = pos
-        .checked_add(cd_size as usize)
-        .filter(|end| *end <= bytes.len())
-        .ok_or_else(|| ConvertError::Decode("invalid ZIP central directory bounds".to_string()))?;
-
-    for _ in 0..entry_count {
-        if pos + 46 > cd_end || read_u32_le(&bytes, pos)? != SIG_CENTRAL_DIR_HEADER {
-            return Err(ConvertError::Decode(
-                "invalid ZIP central directory header".to_string(),
-            ));
-        }
-
-        let flags = read_u16_le(&bytes, pos + 8)?;
-        if flags & FLAG_ENCRYPTED != 0 {
-            return Err(ConvertError::UnsupportedFormat(
-                "encrypted ZIP archives are not supported".to_string(),
-            ));
-        }
-
-        let method = read_u16_le(&bytes, pos + 10)?;
-        if method != METHOD_STORE && method != METHOD_DEFLATE {
-            return Err(ConvertError::UnsupportedFormat(format!(
-                "unsupported ZIP compression method: {method}"
-            )));
-        }
-
-        let crc32 = read_u32_le(&bytes, pos + 16)?;
-        let comp_size = read_u32_le(&bytes, pos + 20)?;
-        let name_len = read_u16_le(&bytes, pos + 28)? as usize;
-        let extra_len = read_u16_le(&bytes, pos + 30)? as usize;
-        let comment_len = read_u16_le(&bytes, pos + 32)? as usize;
-        let local_header_offset = read_u32_le(&bytes, pos + 42)?;
-
-        let name_start = pos + 46;
-        let name_end = name_start
-            .checked_add(name_len)
-            .filter(|end| *end <= cd_end)
-            .ok_or_else(|| ConvertError::Decode("truncated ZIP entry name".to_string()))?;
-        let name = String::from_utf8_lossy(&bytes[name_start..name_end]).into_owned();
-        let is_dir = name.ends_with('/') || name.ends_with('\\');
-
-        // Validate entry path up front so malformed archives fail before creating folders.
-        let _ = sanitize_zip_entry_path(&name)?;
-
-        entries.push(CdEntry {
-            name,
-            is_dir,
-            method,
-            crc32,
-            comp_size,
-            local_header_offset,
-        });
-
-        pos = name_end
-            .checked_add(extra_len)
-            .and_then(|p| p.checked_add(comment_len))
-            .filter(|p| *p <= cd_end)
-            .ok_or_else(|| ConvertError::Decode("truncated ZIP entry metadata".to_string()))?;
-    }
-
+) -> Result<(PathBuf, bool), ConvertError> {
     let base_dir = match options.output_dir.as_deref() {
         Some(custom) => {
             fs::create_dir_all(custom)?;
@@ -215,7 +99,7 @@ pub fn extract_zip_with_options(
         None => archive.parent().unwrap_or_else(|| Path::new(".")),
     };
 
-    let dest_root = match mode {
+    match mode {
         ExtractMode::ToFolder => {
             let stem = archive
                 .file_stem()
@@ -224,107 +108,220 @@ pub fn extract_zip_with_options(
                 .unwrap_or("extracted");
             let folder = unique_dir_in_dir(base_dir, stem)?;
             fs::create_dir_all(&folder)?;
-            folder
+            Ok((folder, true))
         }
         ExtractMode::Here => {
             fs::create_dir_all(base_dir)?;
-            base_dir.to_path_buf()
+            Ok((base_dir.to_path_buf(), false))
         }
-    };
+    }
+}
 
-    let mut file_entries = Vec::new();
-    for entry in entries {
-        let Some(rel_path) = sanitize_zip_entry_path(&entry.name)? else {
-            continue;
-        };
-        let target_path = dest_root.join(&rel_path);
-        if entry.is_dir {
-            fs::create_dir_all(&target_path)?;
-        } else {
-            if let Some(parent) = target_path.parent() {
-                fs::create_dir_all(parent)?;
+fn cleanup_empty_dir(dir: &Path, created: bool) {
+    if created {
+        let _ = fs::remove_dir_all(dir);
+    }
+}
+
+/// Backward-compatible wrapper extracting a `.zip` archive without a password.
+pub fn extract_zip_with_options(
+    archive: &Path,
+    mode: ExtractMode,
+    options: &ConvertOptions,
+) -> Result<ExtractReport, ConvertError> {
+    extract_archive_with_password(archive, mode, options, None)
+}
+
+/// Extract a `.zip`, `.7z`, or optional `.rar` archive safely with Zip-Slip protection,
+/// a 2 GiB total byte limit, and full support for encrypted archives when `password` is supplied.
+///
+/// Returns [`ConvertError::PasswordRequired`] when an encrypted archive is opened without a
+/// password, or [`ConvertError::InvalidPassword`] when the supplied password is wrong.
+/// Never leaves an empty `<stem>\` folder behind when password validation fails.
+pub fn extract_archive_with_password(
+    archive: &Path,
+    mode: ExtractMode,
+    options: &ConvertOptions,
+    password: Option<&str>,
+) -> Result<ExtractReport, ConvertError> {
+    if !archive.exists() {
+        return Err(ConvertError::FileNotFound(archive.to_path_buf()));
+    }
+    let pwd = password.filter(|p| !p.is_empty());
+
+    if is_zip_archive(archive) {
+        extract_zip_impl(archive, mode, options, pwd)
+    } else if is_7z_archive(archive) {
+        extract_7z_impl(archive, mode, options, pwd)
+    } else if is_rar_archive(archive) {
+        extract_rar_impl(archive, mode, options, pwd)
+    } else {
+        Err(ConvertError::UnsupportedFormat(
+            archive
+                .extension()
+                .and_then(|e| e.to_str())
+                .unwrap_or("unknown")
+                .to_string(),
+        ))
+    }
+}
+
+fn map_zip_error(err: ZipError, has_password: bool) -> ConvertError {
+    match err {
+        ZipError::InvalidPassword => {
+            if has_password {
+                ConvertError::InvalidPassword
+            } else {
+                ConvertError::PasswordRequired
             }
-            file_entries.push((entry, target_path));
+        }
+        ZipError::Io(io_err) => ConvertError::Io(io_err),
+        ZipError::UnsupportedArchive(msg) => {
+            let lower = msg.to_ascii_lowercase();
+            if lower.contains("password") || lower.contains("encrypt") {
+                if has_password {
+                    ConvertError::InvalidPassword
+                } else {
+                    ConvertError::PasswordRequired
+                }
+            } else {
+                ConvertError::UnsupportedFormat(msg.to_string())
+            }
+        }
+        other => {
+            let msg = other.to_string();
+            let lower = msg.to_ascii_lowercase();
+            if lower.contains("invalid password") || lower.contains("wrong password") {
+                if has_password {
+                    ConvertError::InvalidPassword
+                } else {
+                    ConvertError::PasswordRequired
+                }
+            } else {
+                ConvertError::Decode(msg)
+            }
+        }
+    }
+}
+
+fn extract_zip_impl(
+    archive_path: &Path,
+    mode: ExtractMode,
+    options: &ConvertOptions,
+    password: Option<&str>,
+) -> Result<ExtractReport, ConvertError> {
+    let file = File::open(archive_path)?;
+    let mut zip = ZipArchive::new(file).map_err(|e| map_zip_error(e, password.is_some()))?;
+
+    // Pass 1: validate entry paths and check encryption before creating any destination folder.
+    let mut first_encrypted_file: Option<usize> = None;
+    let mut any_encrypted = false;
+    for i in 0..zip.len() {
+        let entry = zip
+            .by_index_raw(i)
+            .map_err(|e| map_zip_error(e, password.is_some()))?;
+        let name = entry
+            .name()
+            .map_err(|e| map_zip_error(e, password.is_some()))?
+            .into_owned();
+        let _ = sanitize_archive_entry_path(&name)?;
+        if entry.encrypted() {
+            any_encrypted = true;
+            if first_encrypted_file.is_none() && !entry.is_dir() {
+                first_encrypted_file = Some(i);
+            }
         }
     }
 
-    let total_bytes = AtomicU64::new(0);
-    let file_count = AtomicUsize::new(0);
+    if any_encrypted && password.is_none() {
+        return Err(ConvertError::PasswordRequired);
+    }
 
-    file_entries
-        .par_iter()
-        .try_for_each(|(entry, target_path)| -> Result<(), ConvertError> {
-            let lh_pos = entry.local_header_offset as usize;
-            if lh_pos + 30 > bytes.len() || read_u32_le(&bytes, lh_pos)? != SIG_LOCAL_FILE_HEADER {
-                return Err(ConvertError::Decode(format!(
-                    "invalid local header for {}",
-                    entry.name
-                )));
-            }
-
-            let local_name_len = read_u16_le(&bytes, lh_pos + 26)? as usize;
-            let local_extra_len = read_u16_le(&bytes, lh_pos + 28)? as usize;
-            let data_start = lh_pos
-                .checked_add(30)
-                .and_then(|p| p.checked_add(local_name_len))
-                .and_then(|p| p.checked_add(local_extra_len))
-                .ok_or_else(|| ConvertError::Decode("invalid ZIP data offset".to_string()))?;
-            let data_end = data_start
-                .checked_add(entry.comp_size as usize)
-                .filter(|end| *end <= bytes.len())
-                .ok_or_else(|| ConvertError::Decode("truncated ZIP entry payload".to_string()))?;
-
-            let comp_data = &bytes[data_start..data_end];
-            let current_total = total_bytes.load(Ordering::Relaxed);
-            let remaining_budget = MAX_EXTRACT_BYTES.saturating_sub(current_total);
-
-            let content = match entry.method {
-                METHOD_STORE => {
-                    if comp_data.len() as u64 > remaining_budget {
-                        return Err(ConvertError::Decode(
-                            "archive exceeds 2 GiB safety extraction limit".to_string(),
-                        ));
-                    }
-                    comp_data.to_vec()
+    // Verify password on the first encrypted file before creating any folders on disk.
+    if let (Some(idx), Some(pwd)) = (first_encrypted_file, password) {
+        let mut probe = zip
+            .by_index_decrypt(idx, pwd.as_bytes())
+            .map_err(|e| map_zip_error(e, true))?;
+        let mut sink = std::io::sink();
+        std::io::copy(&mut probe.by_ref().take(MAX_EXTRACT_BYTES.saturating_add(1)), &mut sink)
+            .map_err(|e| {
+                let lower = e.to_string().to_ascii_lowercase();
+                if lower.contains("password") || lower.contains("hmac") || lower.contains("crc") {
+                    ConvertError::InvalidPassword
+                } else {
+                    ConvertError::Decode(format!("failed to decrypt entry: {e}"))
                 }
-                METHOD_DEFLATE => {
-                    let mut dec =
-                        DeflateDecoder::new(comp_data).take(remaining_budget.saturating_add(1));
-                    let mut out = Vec::new();
-                    dec.read_to_end(&mut out).map_err(|e| {
-                        ConvertError::Decode(format!("failed to inflate {}: {e}", entry.name))
-                    })?;
-                    if out.len() as u64 > remaining_budget {
-                        return Err(ConvertError::Decode(
-                            "archive exceeds 2 GiB safety extraction limit".to_string(),
-                        ));
-                    }
-                    out
-                }
-                _ => unreachable!(),
+            })?;
+    }
+
+    let (dest_root, created_root) = resolve_dest_root(archive_path, mode, options)?;
+    let mut total_bytes: u64 = 0;
+    let mut file_count: usize = 0;
+
+    let result = (|| -> Result<(), ConvertError> {
+        for i in 0..zip.len() {
+            let (name, is_dir, encrypted) = {
+                let raw = zip
+                    .by_index_raw(i)
+                    .map_err(|e| map_zip_error(e, password.is_some()))?;
+                let raw_name = raw
+                    .name()
+                    .map_err(|e| map_zip_error(e, password.is_some()))?
+                    .into_owned();
+                (raw_name, raw.is_dir(), raw.encrypted())
             };
+            let Some(rel_path) = sanitize_archive_entry_path(&name)? else {
+                continue;
+            };
+            let target_path = dest_root.join(&rel_path);
 
-            let mut hasher = Hasher::new();
-            hasher.update(&content);
-            if hasher.finalize() != entry.crc32 {
-                return Err(ConvertError::Decode(format!(
-                    "CRC-32 mismatch for {}",
-                    entry.name
-                )));
+            if is_dir {
+                fs::create_dir_all(&target_path)?;
+                continue;
             }
 
-            let new_total = total_bytes
-                .fetch_add(content.len() as u64, Ordering::Relaxed)
-                .saturating_add(content.len() as u64);
-            if new_total > MAX_EXTRACT_BYTES {
+            if let Some(parent) = target_path.parent() {
+                fs::create_dir_all(parent)?;
+            }
+
+            let remaining_budget = MAX_EXTRACT_BYTES.saturating_sub(total_bytes);
+            let mut content = Vec::new();
+            if encrypted {
+                let pwd = password.ok_or(ConvertError::PasswordRequired)?;
+                let entry = zip
+                    .by_index_decrypt(i, pwd.as_bytes())
+                    .map_err(|e| map_zip_error(e, true))?;
+                entry
+                    .take(remaining_budget.saturating_add(1))
+                    .read_to_end(&mut content)
+                    .map_err(|e| {
+                        let lower = e.to_string().to_ascii_lowercase();
+                        if lower.contains("password") || lower.contains("hmac") {
+                            ConvertError::InvalidPassword
+                        } else {
+                            ConvertError::Decode(format!("failed to extract {name}: {e}"))
+                        }
+                    })?;
+            } else {
+                let entry = zip
+                    .by_index(i)
+                    .map_err(|e| map_zip_error(e, password.is_some()))?;
+                entry
+                    .take(remaining_budget.saturating_add(1))
+                    .read_to_end(&mut content)
+                    .map_err(|e| ConvertError::Decode(format!("failed to extract {name}: {e}")))?;
+            }
+
+            if content.len() as u64 > remaining_budget {
                 return Err(ConvertError::Decode(
                     "archive exceeds 2 GiB safety extraction limit".to_string(),
                 ));
             }
+            total_bytes = total_bytes.saturating_add(content.len() as u64);
 
             let final_path = match mode {
-                ExtractMode::ToFolder => target_path.clone(),
-                ExtractMode::Here => reserve_unique_file_path(target_path)?,
+                ExtractMode::ToFolder => target_path,
+                ExtractMode::Here => reserve_unique_file_path(&target_path)?,
             };
             if let Err(err) = fs::write(&final_path, &content) {
                 if matches!(mode, ExtractMode::Here) {
@@ -332,12 +329,193 @@ pub fn extract_zip_with_options(
                 }
                 return Err(err.into());
             }
-            file_count.fetch_add(1, Ordering::Relaxed);
-            Ok(())
-        })?;
+            file_count += 1;
+        }
+        Ok(())
+    })();
+
+    if let Err(err) = result {
+        if file_count == 0 {
+            cleanup_empty_dir(&dest_root, created_root);
+        }
+        return Err(err);
+    }
 
     Ok(ExtractReport {
         output_dir: dest_root,
-        file_count: file_count.load(Ordering::Relaxed),
+        file_count,
     })
+}
+
+fn map_7z_error(err: &sevenz_rust2::Error, has_password: bool) -> ConvertError {
+    match err {
+        sevenz_rust2::Error::PasswordRequired => ConvertError::PasswordRequired,
+        sevenz_rust2::Error::MaybeBadPassword(_) => {
+            if has_password {
+                ConvertError::InvalidPassword
+            } else {
+                ConvertError::PasswordRequired
+            }
+        }
+        other => {
+            let msg = other.to_string();
+            let lower = msg.to_ascii_lowercase();
+            if lower.contains("password") || lower.contains("decrypt") || lower.contains("aes") {
+                if has_password {
+                    ConvertError::InvalidPassword
+                } else {
+                    ConvertError::PasswordRequired
+                }
+            } else {
+                ConvertError::Decode(msg)
+            }
+        }
+    }
+}
+
+fn extract_7z_impl(
+    archive_path: &Path,
+    mode: ExtractMode,
+    options: &ConvertOptions,
+    password: Option<&str>,
+) -> Result<ExtractReport, ConvertError> {
+    let sz_password = password
+        .map(Password::from)
+        .unwrap_or_else(Password::empty);
+
+    let mut reader = ArchiveReader::open(archive_path, sz_password)
+        .map_err(|e| map_7z_error(&e, password.is_some()))?;
+
+    // Validate all entry names before creating destination directories.
+    for entry in &reader.archive().files {
+        let _ = sanitize_archive_entry_path(&entry.name)?;
+    }
+
+    let (dest_root, created_root) = resolve_dest_root(archive_path, mode, options)?;
+    let mut total_bytes: u64 = 0;
+    let mut file_count: usize = 0;
+    let mut deferred_err: Option<ConvertError> = None;
+
+    let for_each_res = reader.for_each_entries(|entry, entry_reader| {
+        let rel_opt = match sanitize_archive_entry_path(&entry.name) {
+            Ok(v) => v,
+            Err(e) => {
+                deferred_err = Some(e);
+                return Ok(false);
+            }
+        };
+        let Some(rel_path) = rel_opt else {
+            return Ok(true);
+        };
+        let target_path = dest_root.join(&rel_path);
+
+        if entry.is_directory() {
+            if let Err(e) = fs::create_dir_all(&target_path) {
+                deferred_err = Some(e.into());
+                return Ok(false);
+            }
+            return Ok(true);
+        }
+
+        if let Some(parent) = target_path.parent() {
+            if let Err(e) = fs::create_dir_all(parent) {
+                deferred_err = Some(e.into());
+                return Ok(false);
+            }
+        }
+
+        let remaining_budget = MAX_EXTRACT_BYTES.saturating_sub(total_bytes);
+        let mut content = Vec::new();
+        if let Err(e) = entry_reader
+            .take(remaining_budget.saturating_add(1))
+            .read_to_end(&mut content)
+        {
+            let lower = e.to_string().to_ascii_lowercase();
+            let mapped = if lower.contains("password")
+                || lower.contains("crc")
+                || lower.contains("bad password")
+            {
+                if password.is_some() {
+                    ConvertError::InvalidPassword
+                } else {
+                    ConvertError::PasswordRequired
+                }
+            } else {
+                ConvertError::Decode(format!("failed to extract {}: {e}", entry.name))
+            };
+            deferred_err = Some(mapped);
+            return Ok(false);
+        }
+
+        if content.len() as u64 > remaining_budget {
+            deferred_err = Some(ConvertError::Decode(
+                "archive exceeds 2 GiB safety extraction limit".to_string(),
+            ));
+            return Ok(false);
+        }
+        total_bytes = total_bytes.saturating_add(content.len() as u64);
+
+        let final_path = match mode {
+            ExtractMode::ToFolder => target_path,
+            ExtractMode::Here => match reserve_unique_file_path(&target_path) {
+                Ok(p) => p,
+                Err(e) => {
+                    deferred_err = Some(e);
+                    return Ok(false);
+                }
+            },
+        };
+        if let Err(e) = fs::write(&final_path, &content) {
+            if matches!(mode, ExtractMode::Here) {
+                let _ = fs::remove_file(&final_path);
+            }
+            deferred_err = Some(e.into());
+            return Ok(false);
+        }
+        file_count += 1;
+        Ok(true)
+    });
+
+    if let Some(err) = deferred_err {
+        if file_count == 0 {
+            cleanup_empty_dir(&dest_root, created_root);
+        }
+        return Err(err);
+    }
+
+    if let Err(err) = for_each_res {
+        if file_count == 0 {
+            cleanup_empty_dir(&dest_root, created_root);
+        }
+        return Err(map_7z_error(&err, password.is_some()));
+    }
+
+    Ok(ExtractReport {
+        output_dir: dest_root,
+        file_count,
+    })
+}
+
+fn extract_rar_impl(
+    archive_path: &Path,
+    mode: ExtractMode,
+    options: &ConvertOptions,
+    password: Option<&str>,
+) -> Result<ExtractReport, ConvertError> {
+    let (dest_root, created_root) = resolve_dest_root(archive_path, mode, options)?;
+    match crate::archive::rar::extract_rar(
+        archive_path,
+        &dest_root,
+        password,
+        matches!(mode, ExtractMode::Here),
+    ) {
+        Ok(file_count) => Ok(ExtractReport {
+            output_dir: dest_root,
+            file_count,
+        }),
+        Err(err) => {
+            cleanup_empty_dir(&dest_root, created_root);
+            Err(err)
+        }
+    }
 }

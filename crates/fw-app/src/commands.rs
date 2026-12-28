@@ -4,9 +4,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use base64::Engine as _;
 use fw_converter::{
-    convert_batch_with_options, is_pdf_document, is_svg_file, is_zip_archive,
-    merge_to_pdf_with_options, merge_to_zip_with_options, ConvertError, ConvertOptions,
-    ImageFormat, ResizePreset,
+    compress_with_options, convert_batch_with_options, extract_archive_with_password,
+    is_pdf_document, is_rar_creation_available, is_supported_archive, is_svg_file,
+    merge_to_pdf_with_options, merge_to_zip_with_options, sanitize_archive_stem, ArchiveFormat,
+    CompressOptions, ConvertError, ConvertOptions, ImageFormat, ResizePreset,
 };
 use minisign_verify::{PublicKey, Signature};
 use serde::{Deserialize, Serialize};
@@ -19,6 +20,7 @@ use crate::state::{
 };
 
 const DEG: f64 = PI / 180.0;
+const GITHUB_REPO_URL: &str = "https://github.com/COTKZA/file-wheel";
 const GITHUB_RELEASES_API: &str = "https://api.github.com/repos/COTKZA/file-wheel/releases?per_page=15";
 const ALLOWED_DOWNLOAD_PREFIX: &str = "https://github.com/COTKZA/file-wheel/releases/download/";
 const UPDATER_PUBKEY_B64: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDg0QUFBNDEzQjlFQUQ3NTYKUldSVzErcTVFNlNxaEgxVjh6enFHb3NQdVRCOFlPS3dhQ0RTcDlXaTNQTGpFam5FNEdwYXJKUkUK";
@@ -29,6 +31,7 @@ pub enum WheelCategory {
     Convert,
     Resize,
     Merge,
+    Archive,
     Privacy,
     Extract,
     Pdf,
@@ -40,6 +43,7 @@ impl WheelCategory {
             Self::Convert => "convert",
             Self::Resize => "resize",
             Self::Merge => "merge",
+            Self::Archive => "archive",
             Self::Privacy => "privacy",
             Self::Extract => "extract",
             Self::Pdf => "pdf",
@@ -51,6 +55,7 @@ impl WheelCategory {
             Self::Convert => "Convert",
             Self::Resize => "Resize",
             Self::Merge => "Merge",
+            Self::Archive => "Archive",
             Self::Privacy => "Privacy",
             Self::Extract => "Extract",
             Self::Pdf => "PDF",
@@ -67,9 +72,11 @@ pub enum WheelAction {
     MergePdf,
     MergePdfs,
     MergeZip,
+    CompressDialog,
     SplitPdf,
     ExtractToFolder,
     ExtractHere,
+    ExtractTo,
 }
 
 impl WheelAction {
@@ -78,9 +85,11 @@ impl WheelAction {
             Self::Convert(_) => WheelCategory::Convert,
             Self::Resize(_) => WheelCategory::Resize,
             Self::StripExif => WheelCategory::Privacy,
-            Self::MergePdf | Self::MergePdfs | Self::MergeZip => WheelCategory::Merge,
+            Self::MergePdf | Self::MergePdfs | Self::MergeZip | Self::CompressDialog => {
+                WheelCategory::Merge
+            }
             Self::SplitPdf => WheelCategory::Pdf,
-            Self::ExtractToFolder | Self::ExtractHere => WheelCategory::Extract,
+            Self::ExtractToFolder | Self::ExtractHere | Self::ExtractTo => WheelCategory::Extract,
         }
     }
 
@@ -92,9 +101,11 @@ impl WheelAction {
             Self::MergePdf => "merge-pdf",
             Self::MergePdfs => "merge-pdfs",
             Self::MergeZip => "merge-zip",
+            Self::CompressDialog => "compress-dialog",
             Self::SplitPdf => "split-pdf",
             Self::ExtractToFolder => "extract-folder",
             Self::ExtractHere => "extract-here",
+            Self::ExtractTo => "extract-to",
         }
     }
 
@@ -104,10 +115,12 @@ impl WheelAction {
             Self::Resize(preset) => preset.label(),
             Self::StripExif => "Strip EXIF",
             Self::MergePdf | Self::MergePdfs => "Merge PDF",
-            Self::MergeZip => "Merge ZIP",
+            Self::MergeZip => "ZIP Here",
+            Self::CompressDialog => "Compress…",
             Self::SplitPdf => "Split Pages",
             Self::ExtractToFolder => "To Folder",
             Self::ExtractHere => "Extract Here",
+            Self::ExtractTo => "Extract To…",
         }
     }
 
@@ -118,9 +131,11 @@ impl WheelAction {
             Self::StripExif => "_clean".to_string(),
             Self::MergePdf | Self::MergePdfs => ".pdf".to_string(),
             Self::MergeZip => ".zip".to_string(),
+            Self::CompressDialog => "options".to_string(),
             Self::SplitPdf => "pages".to_string(),
             Self::ExtractToFolder => "folder".to_string(),
             Self::ExtractHere => "here".to_string(),
+            Self::ExtractTo => "pick".to_string(),
         }
     }
 }
@@ -164,16 +179,28 @@ pub struct WheelCategoryGroupDto {
 
 impl From<&WheelCategorySlot> for WheelCategoryGroupDto {
     fn from(slot: &WheelCategorySlot) -> Self {
+        let cat_id = slot.category.id();
+        let cat_label = slot.category.label();
         Self {
-            id: slot.category.id().to_string(),
-            label: slot.category.label().to_string(),
+            id: cat_id.to_string(),
+            label: cat_label.to_string(),
             hint: slot.hint.to_string(),
             center_angle_rad: slot.center_angle_rad,
             inner_start_rad: slot.inner_start_rad,
             inner_end_rad: slot.inner_end_rad,
             fan_span_rad: slot.fan_span_rad,
             fan_clockwise: slot.fan_clockwise,
-            items: slot.actions.iter().copied().map(WheelTargetDto::from).collect(),
+            items: slot
+                .actions
+                .iter()
+                .copied()
+                .map(|action| {
+                    let mut dto = WheelTargetDto::from(action);
+                    dto.category = cat_id.to_string();
+                    dto.category_label = cat_label.to_string();
+                    dto
+                })
+                .collect(),
         }
     }
 }
@@ -284,11 +311,11 @@ pub fn available_targets_for_files(files: &[PathBuf]) -> Vec<ImageFormat> {
     ImageFormat::targets_excluding(uniform_source)
 }
 
-/// Filter Explorer/Desktop selection to only `.zip` archive files.
-pub fn filter_zip_archives(files: &[PathBuf]) -> Vec<PathBuf> {
+/// Filter Explorer/Desktop selection to supported archive files (`.zip`, `.7z`, and optional `.rar`).
+pub fn filter_supported_archives(files: &[PathBuf]) -> Vec<PathBuf> {
     files
         .iter()
-        .filter(|path| path.is_file() && is_zip_archive(path))
+        .filter(|path| path.is_file() && is_supported_archive(path))
         .cloned()
         .collect()
 }
@@ -356,11 +383,15 @@ pub fn available_category_slots(
                 },
                 WheelCategorySlot {
                     category: WheelCategory::Merge,
-                    actions: vec![WheelAction::MergePdf, WheelAction::MergeZip],
+                    actions: vec![
+                        WheelAction::MergePdf,
+                        WheelAction::MergeZip,
+                        WheelAction::CompressDialog,
+                    ],
                     center_angle_rad: 0.0,
                     inner_start_rad: -PI / 4.0,
                     inner_end_rad: PI / 4.0,
-                    fan_span_rad: 104.0 * DEG,
+                    fan_span_rad: 120.0 * DEG,
                     fan_clockwise: true,
                     hint: "Slide right",
                 },
@@ -400,11 +431,15 @@ pub fn available_category_slots(
             },
             WheelCategorySlot {
                 category: WheelCategory::Merge,
-                actions: vec![WheelAction::MergePdf, WheelAction::MergeZip],
+                actions: vec![
+                    WheelAction::MergePdf,
+                    WheelAction::MergeZip,
+                    WheelAction::CompressDialog,
+                ],
                 center_angle_rad: PI / 6.0,
                 inner_start_rad: -PI / 6.0,
                 inner_end_rad: PI / 2.0,
-                fan_span_rad: 104.0 * DEG,
+                fan_span_rad: 120.0 * DEG,
                 fan_clockwise: true,
                 hint: "Slide right",
             },
@@ -417,23 +452,30 @@ pub fn available_category_slots(
                 category: WheelCategory::Pdf,
                 actions: vec![WheelAction::SplitPdf],
                 center_angle_rad: 0.0,
-                inner_start_rad: -PI / 2.0 + 0.06,
-                inner_end_rad: 1.5 * PI - 0.06,
+                inner_start_rad: -PI / 2.0,
+                inner_end_rad: PI / 2.0,
                 fan_span_rad: 84.0 * DEG,
                 fan_clockwise: true,
                 hint: "Slide right",
             }];
         }
 
-        let merge_actions = if pdf_files.len() >= 2 {
-            vec![WheelAction::MergePdfs, WheelAction::MergeZip]
+        let (right_cat, merge_actions, merge_span) = if pdf_files.len() >= 2 {
+            (
+                WheelCategory::Merge,
+                vec![
+                    WheelAction::MergePdfs,
+                    WheelAction::MergeZip,
+                    WheelAction::CompressDialog,
+                ],
+                120.0 * DEG,
+            )
         } else {
-            vec![WheelAction::MergeZip]
-        };
-        let merge_span = if merge_actions.len() >= 2 {
-            104.0 * DEG
-        } else {
-            84.0 * DEG
+            (
+                WheelCategory::Archive,
+                vec![WheelAction::MergeZip, WheelAction::CompressDialog],
+                104.0 * DEG,
+            )
         };
 
         return vec![
@@ -448,7 +490,7 @@ pub fn available_category_slots(
                 hint: "Slide left",
             },
             WheelCategorySlot {
-                category: WheelCategory::Merge,
+                category: right_cat,
                 actions: merge_actions,
                 center_angle_rad: 0.0,
                 inner_start_rad: -PI / 2.0,
@@ -464,11 +506,15 @@ pub fn available_category_slots(
         if all_files.len() == 1 {
             return vec![WheelCategorySlot {
                 category: WheelCategory::Extract,
-                actions: vec![WheelAction::ExtractToFolder, WheelAction::ExtractHere],
+                actions: vec![
+                    WheelAction::ExtractToFolder,
+                    WheelAction::ExtractHere,
+                    WheelAction::ExtractTo,
+                ],
                 center_angle_rad: 0.0,
-                inner_start_rad: -PI / 2.0 + 0.06,
-                inner_end_rad: 1.5 * PI - 0.06,
-                fan_span_rad: 104.0 * DEG,
+                inner_start_rad: -PI / 2.0,
+                inner_end_rad: PI / 2.0,
+                fan_span_rad: 120.0 * DEG,
                 fan_clockwise: true,
                 hint: "Slide right",
             }];
@@ -476,21 +522,25 @@ pub fn available_category_slots(
         return vec![
             WheelCategorySlot {
                 category: WheelCategory::Extract,
-                actions: vec![WheelAction::ExtractToFolder, WheelAction::ExtractHere],
+                actions: vec![
+                    WheelAction::ExtractToFolder,
+                    WheelAction::ExtractHere,
+                    WheelAction::ExtractTo,
+                ],
                 center_angle_rad: PI,
                 inner_start_rad: PI / 2.0,
                 inner_end_rad: 1.5 * PI,
-                fan_span_rad: 104.0 * DEG,
+                fan_span_rad: 120.0 * DEG,
                 fan_clockwise: false,
                 hint: "Slide left",
             },
             WheelCategorySlot {
-                category: WheelCategory::Merge,
-                actions: vec![WheelAction::MergeZip],
+                category: WheelCategory::Archive,
+                actions: vec![WheelAction::MergeZip, WheelAction::CompressDialog],
                 center_angle_rad: 0.0,
                 inner_start_rad: -PI / 2.0,
                 inner_end_rad: PI / 2.0,
-                fan_span_rad: 84.0 * DEG,
+                fan_span_rad: 104.0 * DEG,
                 fan_clockwise: true,
                 hint: "Slide right",
             },
@@ -499,12 +549,12 @@ pub fn available_category_slots(
 
     if has_any_directory(all_files) || all_files.len() >= 2 {
         return vec![WheelCategorySlot {
-            category: WheelCategory::Merge,
-            actions: vec![WheelAction::MergeZip],
+            category: WheelCategory::Archive,
+            actions: vec![WheelAction::MergeZip, WheelAction::CompressDialog],
             center_angle_rad: 0.0,
-            inner_start_rad: -PI / 2.0 + 0.06,
-            inner_end_rad: 1.5 * PI - 0.06,
-            fan_span_rad: 84.0 * DEG,
+            inner_start_rad: -PI / 2.0,
+            inner_end_rad: PI / 2.0,
+            fan_span_rad: 104.0 * DEG,
             fan_clockwise: true,
             hint: "Slide right",
         }];
@@ -1085,6 +1135,19 @@ pub fn close_settings<R: Runtime>(app: AppHandle<R>) {
     }
 }
 
+/// Open the official File Wheel GitHub repository in the user's default browser.
+#[tauri::command]
+pub fn open_github_repo() -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        std::process::Command::new("explorer.exe")
+            .arg(GITHUB_REPO_URL)
+            .spawn()
+            .map_err(|err| err.to_string())?;
+    }
+    Ok(())
+}
+
 /// Begin dragging the frameless Settings window when the user drags its custom title bar.
 #[tauri::command]
 pub fn drag_settings<R: Runtime>(app: AppHandle<R>) {
@@ -1137,6 +1200,331 @@ pub fn reveal_in_explorer<R: Runtime>(app: AppHandle<R>, path: String) {
     let _ = path;
 }
 
+/// Serializable state pushed to the Solid Monochrome **Compress / Unlock** dialog window.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ArchiveDialogStateDto {
+    pub mode: String,
+    pub title: String,
+    pub subtitle: String,
+    pub default_name: String,
+    pub default_dir: String,
+    pub rar_available: bool,
+    pub archive_name: String,
+    pub dest_display: String,
+    pub theme: String,
+}
+
+/// Return the current in-memory state for the **Compress / Unlock** dialog window.
+#[tauri::command]
+pub fn get_archive_dialog_state<R: Runtime>(app: AppHandle<R>) -> Option<ArchiveDialogStateDto> {
+    let state = app.try_state::<std::sync::Mutex<crate::state::AppState>>()?;
+    let guard = state.lock().ok()?;
+    let theme = guard.settings.theme.as_str().to_string();
+    let pending = guard.pending_archive_dialog.as_ref()?;
+
+    match pending {
+        crate::state::PendingArchiveDialog::Compress {
+            default_dir,
+            default_name,
+            selection_summary,
+            ..
+        } => Some(ArchiveDialogStateDto {
+            mode: "compress".to_string(),
+            title: "Compress Archive".to_string(),
+            subtitle: selection_summary.clone(),
+            default_name: default_name.clone(),
+            default_dir: sanitize_custom_dir(&default_dir.to_string_lossy()),
+            rar_available: is_rar_creation_available(),
+            archive_name: String::new(),
+            dest_display: String::new(),
+            theme,
+        }),
+        crate::state::PendingArchiveDialog::Unlock {
+            archive,
+            dest_display,
+            ..
+        } => {
+            let name = archive
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("archive")
+                .to_string();
+            Some(ArchiveDialogStateDto {
+                mode: "unlock".to_string(),
+                title: "Password Required".to_string(),
+                subtitle: "Encrypted archive".to_string(),
+                default_name: String::new(),
+                default_dir: String::new(),
+                rar_available: false,
+                archive_name: name,
+                dest_display: sanitize_custom_dir(dest_display),
+                theme,
+            })
+        }
+    }
+}
+
+/// Open a native Windows folder picker for selecting the destination folder in the archive dialog.
+#[tauri::command]
+pub async fn pick_archive_folder<R: Runtime>(
+    app: AppHandle<R>,
+    initial_dir: Option<String>,
+) -> Option<String> {
+    let dialog_app = app.clone();
+    let picked = tauri::async_runtime::spawn_blocking(move || {
+        use tauri_plugin_dialog::DialogExt;
+
+        let mut dialog = dialog_app.dialog().file().set_title("Choose destination folder");
+        if let Some(dir) = initial_dir.as_deref() {
+            let p = PathBuf::from(sanitize_custom_dir(dir));
+            if p.is_dir() {
+                dialog = dialog.set_directory(p);
+            }
+        }
+        dialog
+            .blocking_pick_folder()
+            .and_then(|fp| fp.into_path().ok())
+    })
+    .await
+    .ok()
+    .flatten()?;
+
+    Some(sanitize_custom_dir(&picked.to_string_lossy()))
+}
+
+/// Validate and start background compression using options submitted from the **Compress Archive** dialog.
+#[tauri::command]
+pub fn submit_compress_dialog<R: Runtime>(
+    app: AppHandle<R>,
+    name: String,
+    output_dir: String,
+    format: String,
+    password: Option<String>,
+) -> Result<(), String> {
+    let fmt = ArchiveFormat::from_str_lossy(&format);
+    let clean_dir = sanitize_custom_dir(&output_dir);
+    if clean_dir.is_empty() {
+        return Err("Please choose a destination folder.".to_string());
+    }
+    let trimmed_name = name.trim();
+    let stripped = {
+        let suffix = format!(".{}", fmt.extension());
+        if trimmed_name.len() > suffix.len()
+            && trimmed_name[trimmed_name.len() - suffix.len()..].eq_ignore_ascii_case(&suffix)
+        {
+            &trimmed_name[..trimmed_name.len() - suffix.len()]
+        } else {
+            trimmed_name
+        }
+    };
+    if sanitize_archive_stem(stripped).is_none() {
+        return Err("Please enter a valid archive filename.".to_string());
+    }
+    if fmt == ArchiveFormat::Rar && !is_rar_creation_available() {
+        return Err("WinRAR (Rar.exe) is required to create .rar archives.".to_string());
+    }
+
+    let pending = app
+        .try_state::<std::sync::Mutex<crate::state::AppState>>()
+        .and_then(|s| s.lock().ok().and_then(|mut g| g.pending_archive_dialog.take()));
+
+    let Some(crate::state::PendingArchiveDialog::Compress { inputs, .. }) = pending else {
+        return Err("No active compression selection found.".to_string());
+    };
+
+    if let Some(window) = app.get_webview_window("archive") {
+        let _ = window.hide();
+    }
+
+    let opts = CompressOptions {
+        output_dir: PathBuf::from(&clean_dir),
+        archive_name: name,
+        format: fmt,
+        password: password.filter(|p| !p.is_empty()),
+    };
+    let locked = opts.password.is_some();
+    let worker_app = app.clone();
+    std::thread::spawn(move || {
+        crate::show_working_toast(
+            &worker_app,
+            &format!("Creating {}", fmt.label()),
+            if inputs.len() == 1 {
+                "Compressing item…"
+            } else {
+                "Compressing selected items…"
+            },
+        );
+        let payload = match compress_with_options(&inputs, &opts) {
+            Ok(out_path) => {
+                let file_name = out_path
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or("archive")
+                    .to_string();
+                let title = if locked {
+                    format!("Created locked {}", fmt.label())
+                } else {
+                    format!("Created {}", fmt.label())
+                };
+                ToastPayload {
+                    kind: "success".to_string(),
+                    title,
+                    detail: file_name,
+                    theme: String::new(),
+                    reveal_path: Some(out_path.to_string_lossy().into_owned()),
+                    persistent: false,
+                    action: None,
+                }
+            }
+            Err(err) => ToastPayload {
+                kind: "error".to_string(),
+                title: format!("Failed to create {}", fmt.label()),
+                detail: err.to_string(),
+                theme: String::new(),
+                reveal_path: None,
+                persistent: false,
+                action: None,
+            },
+        };
+        crate::record_recent_from_toast(&worker_app, &payload);
+        crate::show_toast(&worker_app, payload);
+    });
+
+    Ok(())
+}
+
+/// Attempt to decrypt and extract the pending encrypted archive using the entered password.
+///
+/// Leaves the dialog open on `InvalidPassword` so the user can retry inline without restarting.
+#[tauri::command]
+pub async fn submit_unlock_dialog<R: Runtime>(
+    app: AppHandle<R>,
+    password: String,
+) -> Result<(), String> {
+    if password.is_empty() {
+        return Err("Please enter a password.".to_string());
+    }
+
+    let pending = app
+        .try_state::<std::sync::Mutex<crate::state::AppState>>()
+        .and_then(|s| s.lock().ok().and_then(|g| g.pending_archive_dialog.clone()));
+
+    let Some(crate::state::PendingArchiveDialog::Unlock {
+        archive,
+        mode,
+        output_dir,
+        remaining_archives,
+        ..
+    }) = pending
+    else {
+        return Err("No encrypted archive waiting for a password.".to_string());
+    };
+
+    let settings_quality = app
+        .try_state::<std::sync::Mutex<crate::state::AppState>>()
+        .and_then(|s| s.lock().ok().map(|g| g.settings.output_quality))
+        .unwrap_or(crate::state::DEFAULT_OUTPUT_QUALITY);
+
+    let archive_clone = archive.clone();
+    let out_dir_clone = output_dir.clone();
+    let pwd_clone = password;
+    let extract_res = tauri::async_runtime::spawn_blocking(move || {
+        let opts = ConvertOptions {
+            quality: settings_quality,
+            output_dir: out_dir_clone,
+        };
+        extract_archive_with_password(&archive_clone, mode, &opts, Some(&pwd_clone))
+    })
+    .await
+    .map_err(|e| format!("Extraction task failed: {e}"))?;
+
+    match extract_res {
+        Ok(report) => {
+            if let Some(state) = app.try_state::<std::sync::Mutex<crate::state::AppState>>() {
+                if let Ok(mut guard) = state.lock() {
+                    guard.pending_archive_dialog = None;
+                }
+            }
+            if let Some(window) = app.get_webview_window("archive") {
+                let _ = window.hide();
+            }
+
+            let file_word = if report.file_count == 1 {
+                "file"
+            } else {
+                "files"
+            };
+            let detail = report
+                .output_dir
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("Extracted folder")
+                .to_string();
+            let payload = ToastPayload {
+                kind: "success".to_string(),
+                title: format!("Extracted {} {file_word}", report.file_count),
+                detail,
+                theme: String::new(),
+                reveal_path: Some(report.output_dir.to_string_lossy().into_owned()),
+                persistent: false,
+                action: None,
+            };
+            crate::record_recent_from_toast(&app, &payload);
+            crate::show_toast(&app, payload);
+
+            if !remaining_archives.is_empty() {
+                let next_app = app.clone();
+                let next_mode = mode;
+                let next_out = output_dir;
+                let next_settings = app
+                    .try_state::<std::sync::Mutex<crate::state::AppState>>()
+                    .and_then(|s| s.lock().ok().map(|g| g.settings.clone()))
+                    .unwrap_or_default();
+                std::thread::spawn(move || {
+                    if let Some(next_payload) = crate::run_extract_batch(
+                        &next_app,
+                        &remaining_archives,
+                        next_mode,
+                        next_out,
+                        &next_settings,
+                    ) {
+                        crate::record_recent_from_toast(&next_app, &next_payload);
+                        crate::show_toast(&next_app, next_payload);
+                    }
+                });
+            }
+
+            Ok(())
+        }
+        Err(ConvertError::InvalidPassword) => {
+            Err("Incorrect password. Please try again.".to_string())
+        }
+        Err(err) => Err(err.to_string()),
+    }
+}
+
+/// Clear pending archive dialog state and hide the frameless dialog window.
+#[tauri::command]
+pub fn close_archive_dialog<R: Runtime>(app: AppHandle<R>) {
+    if let Some(state) = app.try_state::<std::sync::Mutex<crate::state::AppState>>() {
+        if let Ok(mut guard) = state.lock() {
+            guard.pending_archive_dialog = None;
+        }
+    }
+    if let Some(window) = app.get_webview_window("archive") {
+        let _ = window.hide();
+    }
+}
+
+/// Begin dragging the frameless Archive dialog window when the user drags its custom title bar.
+#[tauri::command]
+pub fn drag_archive_dialog<R: Runtime>(app: AppHandle<R>) {
+    if let Some(window) = app.get_webview_window("archive") {
+        let _ = window.start_dragging();
+    }
+}
+
 /// Called by the Toast WebView once its fade-out animation completes.
 #[tauri::command]
 pub fn hide_toast<R: Runtime>(app: AppHandle<R>) {
@@ -1179,5 +1567,36 @@ mod tests {
         assert_eq!(parse_semver("v0.6.0"), Some((0, 6, 0)));
         assert_eq!(parse_semver("1.2.3"), Some((1, 2, 3)));
         assert!(parse_semver("v0.5.0").unwrap() < parse_semver("v0.6.0").unwrap());
+    }
+
+    #[test]
+    fn archive_and_folder_slots_include_extract_to_and_compress_dialog() {
+        let zip_file = vec![PathBuf::from(r"C:\Temp\sample.zip")];
+        let single_zip = available_category_slots(&zip_file, &[], &zip_file, &[]);
+        assert_eq!(single_zip.len(), 1);
+        assert_eq!(single_zip[0].category, WheelCategory::Extract);
+        assert_eq!(
+            single_zip[0].actions,
+            vec![
+                WheelAction::ExtractToFolder,
+                WheelAction::ExtractHere,
+                WheelAction::ExtractTo
+            ]
+        );
+
+        let two_files = vec![
+            PathBuf::from(r"C:\Temp\a.txt"),
+            PathBuf::from(r"C:\Temp\b.txt"),
+        ];
+        let merge_only = available_category_slots(&two_files, &[], &[], &[]);
+        assert_eq!(merge_only.len(), 1);
+        assert_eq!(merge_only[0].category, WheelCategory::Archive);
+        assert_eq!(
+            merge_only[0].actions,
+            vec![WheelAction::MergeZip, WheelAction::CompressDialog]
+        );
+        assert_eq!(WheelAction::MergeZip.label(), "ZIP Here");
+        assert_eq!(WheelAction::CompressDialog.label(), "Compress…");
+        assert_eq!(WheelAction::ExtractTo.label(), "Extract To…");
     }
 }

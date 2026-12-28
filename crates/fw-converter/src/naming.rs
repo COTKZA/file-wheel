@@ -263,3 +263,64 @@ pub(crate) fn reserve_unique_file_path(path: &Path) -> Result<PathBuf, ConvertEr
         index += 1;
     }
 }
+
+/// Sanitize a user-supplied archive base filename for Windows filesystems.
+///
+/// Strips forbidden characters (`< > : " / \ | ? *`) and control characters, trims trailing
+/// dots and spaces, and prefixes reserved Windows device names (`CON`, `NUL`, `COM1`, etc.)
+/// with `_` so output creation never fails. Returns `None` if nothing usable remains.
+pub fn sanitize_archive_stem(raw: &str) -> Option<String> {
+    let cleaned: String = raw
+        .trim()
+        .chars()
+        .filter(|c| !c.is_control() && !matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*'))
+        .collect();
+    let trimmed = cleaned.trim().trim_end_matches(['.', ' ']).trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+
+    let before_dot = trimmed.split('.').next().unwrap_or(trimmed);
+    let upper = before_dot.to_ascii_uppercase();
+    let is_reserved = matches!(
+        upper.as_str(),
+        "CON"
+            | "PRN"
+            | "AUX"
+            | "NUL"
+            | "COM1"
+            | "COM2"
+            | "COM3"
+            | "COM4"
+            | "COM5"
+            | "COM6"
+            | "COM7"
+            | "COM8"
+            | "COM9"
+            | "LPT1"
+            | "LPT2"
+            | "LPT3"
+            | "LPT4"
+            | "LPT5"
+            | "LPT6"
+            | "LPT7"
+            | "LPT8"
+            | "LPT9"
+    );
+
+    if is_reserved {
+        Some(format!("_{trimmed}"))
+    } else {
+        Some(trimmed.to_string())
+    }
+}
+
+/// Build a non-colliding output path in `output_dir` (creating it if needed) using `stem` and `ext`.
+pub fn unique_named_output_path(
+    output_dir: &Path,
+    stem: &str,
+    ext: &str,
+) -> Result<PathBuf, ConvertError> {
+    fs::create_dir_all(output_dir)?;
+    unique_in_dir(output_dir, stem, ext.trim_start_matches('.'))
+}

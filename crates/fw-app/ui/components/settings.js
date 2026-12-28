@@ -3,6 +3,7 @@ import { applyTheme, initTheme } from "../utils/theme.js";
 
 const headerEl = document.getElementById("settings-header");
 const versionEl = document.getElementById("settings-version");
+const githubBtn = document.getElementById("settings-github");
 const closeBtn = document.getElementById("settings-close");
 const resetBtn = document.getElementById("settings-reset");
 const doneBtn = document.getElementById("settings-done");
@@ -389,8 +390,10 @@ tabs.forEach((tab, index) => {
   tab.addEventListener("click", () => activateTab(tab.id));
   tab.addEventListener("keydown", (event) => {
     let targetIndex = -1;
-    if (event.key === "ArrowRight" || event.key === "ArrowLeft") {
+    if (event.key === "ArrowRight") {
       targetIndex = (index + 1) % tabs.length;
+    } else if (event.key === "ArrowLeft") {
+      targetIndex = (index - 1 + tabs.length) % tabs.length;
     } else if (event.key === "Home") {
       targetIndex = 0;
     } else if (event.key === "End") {
@@ -544,6 +547,21 @@ if (clearHistoryBtn) {
   });
 }
 
+function formatReleaseNotes(raw) {
+  if (typeof raw !== "string") return "";
+  return raw
+    .replace(/<details[\s\S]*?<\/details>/gi, "")
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+    .replace(/\*\*([^*]+)\*\*/g, "$1")
+    .replace(/__([^_]+)__/g, "$1")
+    .replace(/`([^`]+)`/g, "$1")
+    .replace(/^#{1,6}\s+/gm, "")
+    .replace(/^[-*]\s+/gm, "• ")
+    .replace(/\r\n/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
 // Check version & install update
 async function runUpdateCheck() {
   if (!checkUpdateBtn || checkUpdateBtn.disabled) return;
@@ -562,7 +580,7 @@ async function runUpdateCheck() {
       updateStatusDesc.textContent = `Version v${res.latestVersion} is available to install.`;
       installUpdateBtn.textContent = `Update to v${res.latestVersion}`;
       installUpdateBtn.hidden = false;
-      const notes = typeof res.releaseNotes === "string" ? res.releaseNotes.trim() : "";
+      const notes = formatReleaseNotes(res.releaseNotes);
       if (notes && updateReleaseNotesEl) {
         updateReleaseNotesEl.textContent = notes;
         updateReleaseNotesEl.hidden = false;
@@ -663,6 +681,16 @@ function closeWindow() {
   clearResetConfirm();
   clearRollbackConfirm();
   invokeCommand("close_settings").catch(() => {});
+}
+
+if (githubBtn) {
+  githubBtn.addEventListener("click", () => {
+    if (typeof window.__TAURI__?.core?.invoke === "function") {
+      invokeCommand("open_github_repo").catch(() => {});
+    } else {
+      window.open("https://github.com/COTKZA/file-wheel", "_blank", "noopener");
+    }
+  });
 }
 
 closeBtn.addEventListener("click", closeWindow);
