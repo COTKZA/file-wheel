@@ -108,6 +108,7 @@ pub struct WheelOpenPayload {
     pub file_label: String,
     pub deadzone_px: f64,
     pub outer_ring_start_px: f64,
+    pub theme: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -126,6 +127,7 @@ pub struct ToastPayload {
     pub kind: String,
     pub title: String,
     pub detail: String,
+    pub theme: String,
 }
 
 /// Filter Explorer/Desktop selection to only supported raster image files.
@@ -210,6 +212,17 @@ pub fn format_selection_label(files: &[PathBuf]) -> String {
             .to_string(),
         many => format!("{} files", many.len()),
     }
+}
+
+/// Return the active appearance theme mode (`"system"`, `"dark"`, or `"light"`).
+#[tauri::command]
+pub fn get_theme<R: Runtime>(app: AppHandle<R>) -> String {
+    if let Some(state) = app.try_state::<std::sync::Mutex<crate::state::AppState>>() {
+        if let Ok(guard) = state.lock() {
+            return guard.theme_mode.as_str().to_string();
+        }
+    }
+    "system".to_string()
 }
 
 /// Called by the Toast WebView once its fade-out animation completes.

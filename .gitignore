@@ -1,7 +1,20 @@
 # Rust / Cargo build artifacts
 /target/
+crates/*/target/
 /gen/
+crates/*/gen/
 **/*.rs.bk
+
+# Local test builds & installer outputs (never commit)
+/dist/
+/build/
+/out/
+*.exe
+*.msi
+*.sig
+*.pdb
+*.nsis.zip
+latest.json
 
 # Logs & OS files
 *.log

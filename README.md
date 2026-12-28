@@ -10,8 +10,8 @@ Convert images and merge files directly inside Windows File Explorer or on the D
 - **Convert images offline (6 formats):** converts images to **PNG**, **JPG**, **WEBP**, **PDF**, **ICO** (auto-scaled to ≤256×256), and **BMP**. Automatically hides the source extension when all selected images share the same format, and supports converting multiple images at once.
 - **Merge into multi-page PDF or `.zip`:** stitch multiple images sequentially into a single multi-page **PDF** (`<name>_merged.pdf`), or pack selected images — or any two or more files of any type — into a single **`.zip`** archive (`<name>_merged.zip`) with UTF-8 filename support.
 - **Non-destructive saving:** writes output files into the same folder as the originals, never deletes source files, and appends `_1`, `_2`, etc. when a file with the target name already exists.
-- **Modern Dark Glass UI:** translucent, click-through radial wheel overlay with curved category arcs and a bottom-right Toast notification when tasks finish.
-- **Quiet background tray app:** lives in the Windows System Tray with **Pause / Resume**, **Check for Updates**, and **Quit**.
+- **Achromatic Liquid Glass UI (System / Dark / Light):** colorless, click-through radial wheel overlay with specular rims, monochrome outline icons, and a bottom-right Toast notification. Follows your Windows theme by default or switches live between **Dark** and **Light**.
+- **Quiet background tray app:** lives in the Windows System Tray with **Pause / Resume**, **Theme** (**System**, **Dark**, **Light**), **Check for Updates**, and **Quit**, complete with theme-adaptive 32×32 icons.
 
 ## Install
 
@@ -57,7 +57,7 @@ File Wheel is organized as a multi-crate Rust Cargo Workspace under `crates/`:
 
 - `crates/fw-converter` — pure Rust offline image & PDF conversion engine (reusable outside Tauri/Windows).
 - `crates/fw-win32` — low-level Windows mouse/keyboard hooks (`WH_MOUSE_LL`, `WH_KEYBOARD_LL`) and File Explorer / Desktop Shell COM selection queries.
-- `crates/fw-app` — Tauri v2 desktop application, Modern Dark Glass WebView UI, System Tray, auto-updater, and NSIS installer configuration.
+- `crates/fw-app` — Tauri v2 desktop application, Achromatic Liquid Glass WebView UI, System Tray, auto-updater, and NSIS installer configuration.
 
 See [PROJECT_STRUCTURE.md](PROJECT_STRUCTURE.md) for the full directory tree and file descriptions.
 

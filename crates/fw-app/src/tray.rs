@@ -1,27 +1,72 @@
 use tauri::{
     image::Image,
-    menu::{IconMenuItem, Menu, PredefinedMenuItem},
+    menu::{CheckMenuItem, IconMenuItem, Menu, PredefinedMenuItem, Submenu},
     tray::TrayIconBuilder,
-    AppHandle, Manager, Runtime,
+    AppHandle, Manager, Runtime, Theme,
 };
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 use tauri_plugin_updater::UpdaterExt;
 
-use crate::state::AppState;
+use crate::state::{AppState, ThemeMode};
 
 const MENU_TOGGLE_PAUSE: &str = "toggle_pause";
+const MENU_THEME_SUBMENU: &str = "theme_menu";
+const MENU_THEME_SYSTEM: &str = "theme_system";
+const MENU_THEME_DARK: &str = "theme_dark";
+const MENU_THEME_LIGHT: &str = "theme_light";
 const MENU_CHECK_UPDATES: &str = "check_updates";
 const MENU_QUIT: &str = "quit";
 
-const ICON_PAUSE_PNG: &[u8] = include_bytes!("../icons/tray-pause.png");
-const ICON_RESUME_PNG: &[u8] = include_bytes!("../icons/tray-resume.png");
-const ICON_UPDATE_PNG: &[u8] = include_bytes!("../icons/tray-update.png");
-const ICON_QUIT_PNG: &[u8] = include_bytes!("../icons/tray-quit.png");
+struct TrayIconSet {
+    pause: &'static [u8],
+    resume: &'static [u8],
+    theme: &'static [u8],
+    update: &'static [u8],
+    quit: &'static [u8],
+}
+
+const DARK_ICONS: TrayIconSet = TrayIconSet {
+    pause: include_bytes!("../icons/tray/dark/pause.png"),
+    resume: include_bytes!("../icons/tray/dark/resume.png"),
+    theme: include_bytes!("../icons/tray/dark/theme.png"),
+    update: include_bytes!("../icons/tray/dark/update.png"),
+    quit: include_bytes!("../icons/tray/dark/quit.png"),
+};
+
+const LIGHT_ICONS: TrayIconSet = TrayIconSet {
+    pause: include_bytes!("../icons/tray/light/pause.png"),
+    resume: include_bytes!("../icons/tray/light/resume.png"),
+    theme: include_bytes!("../icons/tray/light/theme.png"),
+    update: include_bytes!("../icons/tray/light/update.png"),
+    quit: include_bytes!("../icons/tray/light/quit.png"),
+};
+
+/// Cloned handles to System Tray menu items whose icons adapt to theme changes.
+pub struct TrayMenuHandles<R: Runtime> {
+    toggle_pause: IconMenuItem<R>,
+    theme_submenu: Submenu<R>,
+    check_updates: IconMenuItem<R>,
+    quit: IconMenuItem<R>,
+}
+
+impl<R: Runtime> Clone for TrayMenuHandles<R> {
+    fn clone(&self) -> Self {
+        Self {
+            toggle_pause: self.toggle_pause.clone(),
+            theme_submenu: self.theme_submenu.clone(),
+            check_updates: self.check_updates.clone(),
+            quit: self.quit.clone(),
+        }
+    }
+}
 
 /// Actions exposed in the Windows System Tray menu.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TrayAction {
     TogglePause,
+    ThemeSystem,
+    ThemeDark,
+    ThemeLight,
     CheckForUpdates,
     Quit,
 }
@@ -30,6 +75,9 @@ impl TrayAction {
     pub fn from_menu_id(id: &str) -> Option<Self> {
         match id {
             MENU_TOGGLE_PAUSE => Some(Self::TogglePause),
+            MENU_THEME_SYSTEM => Some(Self::ThemeSystem),
+            MENU_THEME_DARK => Some(Self::ThemeDark),
+            MENU_THEME_LIGHT => Some(Self::ThemeLight),
             MENU_CHECK_UPDATES => Some(Self::CheckForUpdates),
             MENU_QUIT => Some(Self::Quit),
             _ => None,
@@ -37,26 +85,122 @@ impl TrayAction {
     }
 }
 
+/// Resolve whether System Tray menu icons should use the dark variant.
+pub fn resolve_tray_is_dark(mode: ThemeMode, os_theme: Option<Theme>) -> bool {
+    match mode {
+        ThemeMode::Dark => true,
+        ThemeMode::Light => false,
+        ThemeMode::System => !matches!(os_theme, Some(Theme::Light)),
+    }
+}
+
+fn detect_os_theme<R: Runtime>(app: &AppHandle<R>) -> Option<Theme> {
+    app.get_webview_window("wheel")
+        .and_then(|w| w.theme().ok())
+        .or_else(|| app.get_webview_window("toast").and_then(|w| w.theme().ok()))
+}
+
 fn load_menu_icon(bytes: &[u8]) -> Option<Image<'static>> {
     Image::from_bytes(bytes).ok()
 }
 
+fn icons_for_theme(is_dark: bool) -> &'static TrayIconSet {
+    if is_dark {
+        &DARK_ICONS
+    } else {
+        &LIGHT_ICONS
+    }
+}
+
+fn apply_tray_icons<R: Runtime>(handles: &TrayMenuHandles<R>, paused: bool, is_dark: bool) {
+    let icons = icons_for_theme(is_dark);
+    let toggle_bytes = if paused { icons.resume } else { icons.pause };
+    let _ = handles.toggle_pause.set_icon(load_menu_icon(toggle_bytes));
+    let _ = handles.theme_submenu.set_icon(load_menu_icon(icons.theme));
+    let _ = handles.check_updates.set_icon(load_menu_icon(icons.update));
+    let _ = handles.quit.set_icon(load_menu_icon(icons.quit));
+}
+
+/// Sync System Tray menu icons when Windows changes Light/Dark mode while `ThemeMode::System` is active.
+pub fn sync_tray_icons_for_os_theme<R: Runtime>(app: &AppHandle<R>, os_theme: Theme) {
+    let snapshot = app
+        .try_state::<std::sync::Mutex<AppState>>()
+        .and_then(|s| s.lock().ok().map(|g| (g.theme_mode, g.paused)));
+
+    let Some((ThemeMode::System, paused)) = snapshot else {
+        return;
+    };
+
+    if let Some(handles) = app.try_state::<TrayMenuHandles<R>>() {
+        let is_dark = resolve_tray_is_dark(ThemeMode::System, Some(os_theme));
+        apply_tray_icons(handles.inner(), paused, is_dark);
+    }
+}
+
 /// Build and register the Windows System Tray icon and right-click context menu.
 pub fn setup_tray<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
+    let (initial_theme, initial_paused) = app
+        .try_state::<std::sync::Mutex<AppState>>()
+        .and_then(|s| s.lock().ok().map(|g| (g.theme_mode, g.paused)))
+        .unwrap_or((ThemeMode::System, false));
+
+    let initial_is_dark = resolve_tray_is_dark(initial_theme, detect_os_theme(app));
+    let initial_icons = icons_for_theme(initial_is_dark);
+
+    let (toggle_label, toggle_bytes) = if initial_paused {
+        ("Resume", initial_icons.resume)
+    } else {
+        ("Pause", initial_icons.pause)
+    };
+
     let toggle_pause = IconMenuItem::with_id(
         app,
         MENU_TOGGLE_PAUSE,
-        "Pause",
+        toggle_label,
         true,
-        load_menu_icon(ICON_PAUSE_PNG),
+        load_menu_icon(toggle_bytes),
         None::<&str>,
     )?;
+
+    let theme_system = CheckMenuItem::with_id(
+        app,
+        MENU_THEME_SYSTEM,
+        "System",
+        true,
+        initial_theme == ThemeMode::System,
+        None::<&str>,
+    )?;
+    let theme_dark = CheckMenuItem::with_id(
+        app,
+        MENU_THEME_DARK,
+        "Dark",
+        true,
+        initial_theme == ThemeMode::Dark,
+        None::<&str>,
+    )?;
+    let theme_light = CheckMenuItem::with_id(
+        app,
+        MENU_THEME_LIGHT,
+        "Light",
+        true,
+        initial_theme == ThemeMode::Light,
+        None::<&str>,
+    )?;
+    let theme_submenu = Submenu::with_id_and_items(
+        app,
+        MENU_THEME_SUBMENU,
+        "Theme",
+        true,
+        &[&theme_system, &theme_dark, &theme_light],
+    )?;
+    let _ = theme_submenu.set_icon(load_menu_icon(initial_icons.theme));
+
     let check_updates = IconMenuItem::with_id(
         app,
         MENU_CHECK_UPDATES,
         "Check for Updates",
         true,
-        load_menu_icon(ICON_UPDATE_PNG),
+        load_menu_icon(initial_icons.update),
         None::<&str>,
     )?;
     let separator = PredefinedMenuItem::separator(app)?;
@@ -65,12 +209,26 @@ pub fn setup_tray<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
         MENU_QUIT,
         "Quit",
         true,
-        load_menu_icon(ICON_QUIT_PNG),
+        load_menu_icon(initial_icons.quit),
         None::<&str>,
     )?;
 
-    let menu = Menu::with_items(app, &[&toggle_pause, &check_updates, &separator, &quit])?;
-    let toggle_item_handle = toggle_pause.clone();
+    let menu = Menu::with_items(
+        app,
+        &[&toggle_pause, &theme_submenu, &check_updates, &separator, &quit],
+    )?;
+
+    let menu_handles = TrayMenuHandles {
+        toggle_pause: toggle_pause.clone(),
+        theme_submenu: theme_submenu.clone(),
+        check_updates: check_updates.clone(),
+        quit: quit.clone(),
+    };
+    app.manage(menu_handles.clone());
+
+    let system_handle = theme_system.clone();
+    let dark_handle = theme_dark.clone();
+    let light_handle = theme_light.clone();
 
     let mut builder = TrayIconBuilder::new()
         .menu(&menu)
@@ -83,18 +241,53 @@ pub fn setup_tray<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
 
             match action {
                 TrayAction::TogglePause => {
-                    if let Some(state) = app.try_state::<std::sync::Mutex<AppState>>() {
-                        if let Ok(mut guard) = state.lock() {
-                            guard.paused = !guard.paused;
-                            let (label, icon_bytes) = if guard.paused {
-                                ("Resume", ICON_RESUME_PNG)
-                            } else {
-                                ("Pause", ICON_PAUSE_PNG)
-                            };
-                            let _ = toggle_item_handle.set_text(label);
-                            let _ = toggle_item_handle.set_icon(load_menu_icon(icon_bytes));
-                        }
+                    let next = app
+                        .try_state::<std::sync::Mutex<AppState>>()
+                        .and_then(|state| {
+                            state.lock().ok().map(|mut guard| {
+                                guard.paused = !guard.paused;
+                                (guard.paused, guard.theme_mode)
+                            })
+                        });
+
+                    if let Some((paused, theme_mode)) = next {
+                        let is_dark = resolve_tray_is_dark(theme_mode, detect_os_theme(app));
+                        let icons = icons_for_theme(is_dark);
+                        let (label, icon_bytes) = if paused {
+                            ("Resume", icons.resume)
+                        } else {
+                            ("Pause", icons.pause)
+                        };
+                        let _ = menu_handles.toggle_pause.set_text(label);
+                        let _ = menu_handles
+                            .toggle_pause
+                            .set_icon(load_menu_icon(icon_bytes));
                     }
+                }
+                TrayAction::ThemeSystem | TrayAction::ThemeDark | TrayAction::ThemeLight => {
+                    let mode = match action {
+                        TrayAction::ThemeDark => ThemeMode::Dark,
+                        TrayAction::ThemeLight => ThemeMode::Light,
+                        _ => ThemeMode::System,
+                    };
+
+                    let paused = app
+                        .try_state::<std::sync::Mutex<AppState>>()
+                        .and_then(|state| {
+                            state.lock().ok().map(|mut guard| {
+                                guard.theme_mode = mode;
+                                guard.paused
+                            })
+                        })
+                        .unwrap_or(false);
+
+                    let _ = system_handle.set_checked(mode == ThemeMode::System);
+                    let _ = dark_handle.set_checked(mode == ThemeMode::Dark);
+                    let _ = light_handle.set_checked(mode == ThemeMode::Light);
+                    crate::save_theme_mode(app, mode);
+
+                    let is_dark = resolve_tray_is_dark(mode, detect_os_theme(app));
+                    apply_tray_icons(&menu_handles, paused, is_dark);
                 }
                 TrayAction::CheckForUpdates => {
                     let handle = app.clone();
@@ -184,6 +377,40 @@ async fn check_for_updates<R: Runtime>(app: AppHandle<R>) {
                 .title("File Wheel Update")
                 .kind(MessageDialogKind::Error)
                 .show(|_| {});
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resolve_tray_is_dark_handles_all_modes() {
+        assert!(resolve_tray_is_dark(ThemeMode::Dark, Some(Theme::Light)));
+        assert!(!resolve_tray_is_dark(ThemeMode::Light, Some(Theme::Dark)));
+        assert!(resolve_tray_is_dark(ThemeMode::System, Some(Theme::Dark)));
+        assert!(!resolve_tray_is_dark(ThemeMode::System, Some(Theme::Light)));
+        assert!(resolve_tray_is_dark(ThemeMode::System, None));
+    }
+
+    #[test]
+    fn all_embedded_tray_icons_decode_as_32x32() {
+        let sets = [("dark", &DARK_ICONS), ("light", &LIGHT_ICONS)];
+        for (variant, set) in sets {
+            let entries = [
+                ("pause", set.pause),
+                ("resume", set.resume),
+                ("theme", set.theme),
+                ("update", set.update),
+                ("quit", set.quit),
+            ];
+            for (name, bytes) in entries {
+                let img = Image::from_bytes(bytes)
+                    .unwrap_or_else(|err| panic!("failed to decode {name}-{variant}: {err}"));
+                assert_eq!(img.width(), 32, "{name}-{variant} width");
+                assert_eq!(img.height(), 32, "{name}-{variant} height");
+            }
         }
     }
 }

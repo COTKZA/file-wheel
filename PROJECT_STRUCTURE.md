@@ -17,7 +17,8 @@ file-wheel/
 │       └── release.yml                # GitHub Actions: builds NSIS .exe, signs .sig, generates latest.json & publishes Release
 ├── .impeccable/
 │   └── design.json                    # Impeccable design system sidecar (tonal ramps, shadows, motion, HTML/CSS previews)
-├── .gitignore                         # Ignores build output and temporary files (/target/, *.log, etc.)
+├── .gitignore                         # Ignores build artifacts, local dist/ outputs, .exe/.sig installers, and temp files
+├── build-local.bat                    # Local Windows build helper (portable .exe, unsigned NSIS installer, or tauri dev -> dist/)
 ├── Cargo.lock                         # Locked dependency graph for the Cargo Workspace
 ├── Cargo.toml                         # Cargo Workspace root (members & shared dependencies)
 ├── CHANGELOG.md                       # Release history in plain English
@@ -55,25 +56,31 @@ file-wheel/
         ├── tauri.conf.json            # Tauri v2 windows (`wheel`, `toast`), NSIS `.exe` bundle, and updater config
         ├── capabilities/
         │   └── default.json           # WebView capabilities for `wheel` and `toast` (`core`, `dialog`, `process`, `updater`)
-        ├── icons/                     # App, tray menu (`tray-pause/resume/update/quit.png`), and NSIS branding icons (`nsis-header/sidebar.bmp`, `.ico`, `.png`)
+        ├── icons/                     # Application, installer, and tray icon assets
+        │   ├── app/                   # App & taskbar icons (`icon.ico`, `icon.png`, `32x32`..`128x128@2x.png`, `source-icon.png`)
+        │   ├── installer/             # Windows NSIS installer branding bitmaps (`nsis-header.bmp`, `nsis-sidebar.bmp`)
+        │   └── tray/                  # Theme-adaptive achromatic Liquid Glass 32×32 System Tray menu icons
+        │       ├── dark/              # Dark theme icons (`pause.png`, `resume.png`, `theme.png`, `update.png`, `quit.png`)
+        │       └── light/             # Light theme icons (`pause.png`, `resume.png`, `theme.png`, `update.png`, `quit.png`)
         ├── src/
         │   ├── main.rs                # Binary entry point (hides console in Release builds and calls `fw_app::run()`)
         │   ├── lib.rs                 # App setup: plugins, tray, click-through overlays, hook listener & batch conversion
-        │   ├── commands.rs            # Target calculation, selection labels, IPC DTOs, and `hide_toast` command
-        │   ├── state.rs               # Shared runtime state (`AppState`) and two-ring category/sub-menu hit resolution
-        │   └── tray.rs                # System Tray menu (`Pause / Resume`, `Check for Updates`, `Quit`) & updater flow
+        │   ├── commands.rs            # Target calculation, selection labels, IPC DTOs, `get_theme`, and `hide_toast` commands
+        │   ├── state.rs               # Shared runtime state (`AppState`, `ThemeMode`) and two-ring hit resolution
+        │   └── tray.rs                # System Tray menu (`Pause / Resume`, `Theme: System/Dark/Light`, `Check for Updates`, `Quit`)
         └── ui/                        # WebView frontend (HTML / CSS / local SVG icons / vanilla ES modules)
-            ├── index.html             # Radial wheel overlay page (`wheel` window)
+            ├── index.html             # Radial wheel overlay page (`wheel` window) with Liquid Glass SVG defs
             ├── toast.html             # Bottom-right Toast notification page (`toast` window)
-            ├── components/            # UI components and offline icon registry
-            │   ├── icons.js           # Offline SVG icons (aligned with thesvg.org) and per-format accent colors
+            ├── components/            # UI components and offline monochrome icon registry
+            │   ├── icons.js           # Offline monochrome SVG icons (aligned with thesvg.org, inheriting `currentColor`)
             │   ├── radial-wheel.js    # Two-ring SVG wheel renderer (primary categories + expandable side sub-menus)
             │   └── toast.js           # Toast notification controller with auto-hide lifecycle
             ├── styles/
-            │   └── theme.css          # Modern Dark Glass styles and transitions for wheel & Toast
+            │   └── theme.css          # Achromatic Liquid Glass theme tokens (`System`, `Dark`, `Light`) and transitions
             └── utils/
                 ├── geometry.js        # Polar math and annular sector SVG path generator
-                └── ipc.js             # Thin wrapper over Tauri v2 global IPC (`window.__TAURI__`)
+                ├── ipc.js             # Thin wrapper over Tauri v2 global IPC (`window.__TAURI__`)
+                └── theme.js           # Applies `System / Dark / Light` theme mode and listens for live Tray changes
 ```
 
 ## Crate Responsibilities
@@ -92,7 +99,8 @@ file-wheel/
 | `.agents/rules/project-maintenance.md` | Maintenance rules keeping `CHANGELOG.md` and `PROJECT_STRUCTURE.md` accurate on every update |
 | `.github/workflows/release.yml` | Automated Windows release pipeline triggered on `v*` tags (builds `.exe`, signs `.sig`, generates `latest.json`, and publishes to GitHub Releases) |
 | `.impeccable/design.json` | Machine-readable Liquid Glass UI extensions (OKLCH tonal ramps, shadows, motion tokens, component previews) paired with `DESIGN.md` |
-| `.gitignore` | Excludes build artifacts and local junk such as Cargo's `/target/` |
+| `.gitignore` | Excludes build artifacts and local test outputs (`/target/`, `/dist/`, `*.exe`, `*.sig`, `latest.json`, etc.) |
+| `build-local.bat` | Windows batch script to locally build a portable `.exe`, unsigned NSIS installer into `dist/`, or run `tauri dev` for testing |
 | `Cargo.toml` / `Cargo.lock` | Cargo Workspace configuration and locked dependency versions |
 | `CHANGELOG.md` | Plain-English release notes for each version |
 | `DESIGN.md` | Liquid Glass UI design system specification, tokens, geometry, and visual rules |

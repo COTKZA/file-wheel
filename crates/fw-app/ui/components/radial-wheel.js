@@ -5,17 +5,13 @@ import {
   polarToCartesian,
 } from "../utils/geometry.js";
 import { listenEvent } from "../utils/ipc.js";
-import {
-  CATEGORY_ACCENTS,
-  FORMAT_ACCENTS,
-  getCategoryIconSvg,
-  getFormatIconSvg,
-} from "./icons.js";
+import { applyTheme, initTheme } from "../utils/theme.js";
+import { getCategoryIconSvg, getFormatIconSvg } from "./icons.js";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 const CENTER = 260;
 
-// Inner primary category ring
+// Inner primary category ring (DESIGN.md exact geometry)
 const INNER_CAT_R0 = 60;
 const INNER_CAT_R1 = 122;
 const INNER_CAT_LABEL_R = 91;
@@ -39,7 +35,23 @@ let subMenuContainers = new Map();
 let subSliceElementsByCat = new Map();
 let currentFileLabel = "";
 
+function appendLiquidGlassPaths(group, pathData, baseClass) {
+  const glassPath = document.createElementNS(SVG_NS, "path");
+  glassPath.classList.add(baseClass);
+  glassPath.setAttribute("d", pathData);
+  group.appendChild(glassPath);
+
+  const sheenPath = document.createElementNS(SVG_NS, "path");
+  sheenPath.classList.add("wheel-glass-sheen");
+  sheenPath.setAttribute("d", pathData);
+  group.appendChild(sheenPath);
+}
+
 function renderWheel(payload) {
+  if (typeof payload.theme === "string") {
+    applyTheme(payload.theme);
+  }
+
   const categories = payload.categories ?? [];
   currentFileLabel = payload.fileLabel ?? "";
 
@@ -54,22 +66,22 @@ function renderWheel(payload) {
 
   categories.forEach((cat) => {
     categoriesById.set(cat.id, cat);
-    const accent = CATEGORY_ACCENTS[cat.id] ?? "#38bdf8";
 
-    // 1. Render inner primary category wedge
+    // 1. Inner primary category wedge
     const { start, end, mid } = getInnerCategoryAngles(cat.side, singleCategory, 0.08);
+    const catPathData = describeAnnularSector(
+      CENTER,
+      CENTER,
+      INNER_CAT_R0,
+      INNER_CAT_R1,
+      start,
+      end
+    );
+
     const catGroup = document.createElementNS(SVG_NS, "g");
     catGroup.classList.add("wheel-cat-slice");
     catGroup.dataset.category = cat.id;
-    catGroup.style.setProperty("--cat-accent", accent);
-
-    const catPath = document.createElementNS(SVG_NS, "path");
-    catPath.classList.add("wheel-cat-path");
-    catPath.setAttribute(
-      "d",
-      describeAnnularSector(CENTER, CENTER, INNER_CAT_R0, INNER_CAT_R1, start, end)
-    );
-    catGroup.appendChild(catPath);
+    appendLiquidGlassPaths(catGroup, catPathData, "wheel-cat-path");
 
     const catLabelPos = polarToCartesian(CENTER, CENTER, INNER_CAT_LABEL_R, mid);
     const catFo = document.createElementNS(SVG_NS, "foreignObject");
@@ -83,7 +95,7 @@ function renderWheel(payload) {
     catContent.className = "wheel-cat-content";
     catContent.innerHTML = `
       <span class="wheel-cat-icon">${getCategoryIconSvg(cat.id)}</span>
-      <span class="wheel-cat-label">${cat.side === "left" ? `${chevron} ${cat.label}` : `${cat.label} ${chevron}`}</span>
+      <span class="wheel-cat-label">${cat.side === "left" ? `${chevron}\u200A${cat.label}` : `${cat.label}\u200A${chevron}`}</span>
     `;
     catFo.appendChild(catContent);
     catGroup.appendChild(catFo);
@@ -91,7 +103,7 @@ function renderWheel(payload) {
     mainCategoriesLayer.appendChild(catGroup);
     mainCatElements.set(cat.id, catGroup);
 
-    // 2. Render expandable outer side sub-menu fan (hidden until parent category is hovered)
+    // 2. Expandable outer side sub-menu fan (hidden until parent category is hovered)
     const subContainer = document.createElementNS(SVG_NS, "g");
     subContainer.classList.add("wheel-submenu-fan");
     subContainer.dataset.category = cat.id;
@@ -101,20 +113,19 @@ function renderWheel(payload) {
     const items = cat.items ?? [];
     items.forEach((item, idx) => {
       const angles = getSideSubSliceAngles(cat.side, idx, items.length, 0.036);
-      const itemAccent = FORMAT_ACCENTS[item.id] ?? accent;
+      const slicePathData = describeAnnularSector(
+        CENTER,
+        CENTER,
+        OUTER_SUB_R0,
+        OUTER_SUB_R1,
+        angles.start,
+        angles.end
+      );
 
       const sliceGroup = document.createElementNS(SVG_NS, "g");
       sliceGroup.classList.add("wheel-sub-slice");
       sliceGroup.dataset.category = cat.id;
-      sliceGroup.style.setProperty("--slice-accent", itemAccent);
-
-      const slicePath = document.createElementNS(SVG_NS, "path");
-      slicePath.classList.add("wheel-sub-path");
-      slicePath.setAttribute(
-        "d",
-        describeAnnularSector(CENTER, CENTER, OUTER_SUB_R0, OUTER_SUB_R1, angles.start, angles.end)
-      );
-      sliceGroup.appendChild(slicePath);
+      appendLiquidGlassPaths(sliceGroup, slicePathData, "wheel-sub-path");
 
       const itemPos = polarToCartesian(CENTER, CENTER, OUTER_SUB_LABEL_R, angles.mid);
       const itemFo = document.createElementNS(SVG_NS, "foreignObject");
@@ -146,7 +157,6 @@ function renderWheel(payload) {
 }
 
 function updateHoverState(activeCategoryId, hoveredSubIndex) {
-  // Highlight active primary category and expand its side sub-menu fan
   mainCatElements.forEach((el, catId) => {
     el.classList.toggle("is-active", catId === activeCategoryId);
   });
@@ -162,23 +172,19 @@ function updateHoverState(activeCategoryId, hoveredSubIndex) {
     });
   });
 
-  // Update center hub display
   if (!activeCategoryId || !categoriesById.has(activeCategoryId)) {
     hubEl.classList.remove("has-target");
-    hubEl.style.removeProperty("--hub-accent");
-    hubCatEl.textContent = "FILE WHEEL";
-    hubCatEl.classList.remove("is-convert", "is-merge");
+    hubCatEl.classList.remove("is-active");
+    hubCatEl.textContent = "Wheel";
     hubTitleEl.textContent = "Cancel";
-    hubSubEl.textContent = currentFileLabel || "Release to cancel";
+    hubSubEl.textContent = currentFileLabel || "Center";
     return;
   }
 
   const cat = categoriesById.get(activeCategoryId);
-  const catAccent = CATEGORY_ACCENTS[cat.id] ?? "#38bdf8";
-
+  hubEl.classList.add("has-target");
+  hubCatEl.classList.add("is-active");
   hubCatEl.textContent = cat.label;
-  hubCatEl.classList.toggle("is-convert", cat.id === "convert");
-  hubCatEl.classList.toggle("is-merge", cat.id === "merge");
 
   const hoveredItem =
     hoveredSubIndex !== null && hoveredSubIndex !== undefined
@@ -186,14 +192,9 @@ function updateHoverState(activeCategoryId, hoveredSubIndex) {
       : null;
 
   if (hoveredItem) {
-    const itemAccent = FORMAT_ACCENTS[hoveredItem.id] ?? catAccent;
-    hubEl.classList.add("has-target");
-    hubEl.style.setProperty("--hub-accent", itemAccent);
     hubTitleEl.textContent = hoveredItem.label;
     hubSubEl.textContent = currentFileLabel || hoveredItem.ext;
   } else {
-    hubEl.classList.add("has-target");
-    hubEl.style.setProperty("--hub-accent", catAccent);
     hubTitleEl.textContent = cat.label;
     hubSubEl.textContent = cat.side === "left" ? "Slide left" : "Slide right";
   }
@@ -209,6 +210,7 @@ function handleClose() {
 }
 
 async function init() {
+  await initTheme();
   await listenEvent("wheel:open", renderWheel);
   await listenEvent("wheel:move", handleMove);
   await listenEvent("wheel:close", handleClose);

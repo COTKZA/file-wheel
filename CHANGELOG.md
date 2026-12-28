@@ -2,9 +2,12 @@
 
 Plain-English release notes for **File Wheel**.
 
-## Unreleased
+## 0.4.0 (2026-12-28) - Achromatic Liquid Glass UI, System/Dark/Light themes, and theme-adaptive tray icons
 
-- **Cleaner `fw-converter` module layout:** split `crates/fw-converter/src/` into dedicated `convert/` (`format.rs`, `raster.rs`) and `merge/` (`pdf.rs`, `zip.rs`) folders with shared `imaging.rs` helpers while keeping all crate-root exports unchanged.
+- **Achromatic Liquid Glass UI (`DESIGN.md`):** redesigned the radial wheel and Toast overlays in colorless Liquid Glass (0% saturation) with specular top-edge rims, subtle caustic sheen, monochrome `thesvg.org`-aligned outline SVG icons, and reduced-motion support.
+- **System, Dark, and Light theme modes:** added a **Theme** submenu (**System**, **Dark**, **Light**) to the Windows System Tray. Defaults to **System** (`prefers-color-scheme`), persists your choice to `theme.txt` in app config, and updates open overlays immediately.
+- **Theme-adaptive System Tray menu icons:** replaced the colored tray icons with achromatic Liquid Glass 32×32 PNG pairs (`dark` and `light`) for **Pause** / **Resume**, **Theme**, **Check for Updates**, and **Quit** that switch automatically with **System**, **Dark**, and **Light** modes (including live Windows theme changes in **System** mode).
+- **Cleaner repository layout & local build helper:** split `crates/fw-converter/src/` into `convert/` and `merge/` modules, organized `crates/fw-app/icons/` into `app/`, `installer/`, and `tray/{dark,light}/` (removing unused Android/iOS/macOS/MSIX assets), and added `build-local.bat` with expanded `.gitignore` rules for local testing.
 
 ## 0.3.1 (2026-12-27) - Icons in the Windows System Tray right-click menu
 

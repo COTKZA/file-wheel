@@ -1,23 +1,7 @@
 /**
- * Local SVG icon set styled for Modern Dark Glass (thesvg.org-aligned offline SVG assets).
- * Stored locally so Tauri WebView renders instantaneously with zero network requests.
+ * Local monochrome SVG icon set (thesvg.org-aligned offline SVG assets).
+ * All icons inherit `currentColor` so Dark, Light, and System Liquid Glass themes stay 100% achromatic.
  */
-
-export const FORMAT_ACCENTS = {
-  png: "#38bdf8",
-  jpg: "#fbbf24",
-  webp: "#34d399",
-  pdf: "#fb7185",
-  ico: "#a78bfa",
-  bmp: "#94a3b8",
-  "merge-pdf": "#f43f5e",
-  "merge-zip": "#2dd4bf",
-};
-
-export const CATEGORY_ACCENTS = {
-  convert: "#38bdf8",
-  merge: "#c084fc",
-};
 
 const CATEGORY_ICONS = {
   convert: `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
@@ -79,14 +63,14 @@ const FORMAT_ICONS = {
 };
 
 const STATUS_ICONS = {
-  success: `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+  success: `<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
     <path d="M20 6L9 17l-5-5"/>
   </svg>`,
-  error: `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+  error: `<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
     <circle cx="12" cy="12" r="9"/>
     <path d="M15 9l-6 6M9 9l6 6"/>
   </svg>`,
-  info: `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+  info: `<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
     <circle cx="12" cy="12" r="9"/>
     <path d="M12 8h.01M12 12v4"/>
   </svg>`,

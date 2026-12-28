@@ -23,6 +23,33 @@ pub const MERGE_FAN_SPAN_1_RAD: f64 = 60.0_f64 * std::f64::consts::PI / 180.0;
 /// Small forgiveness margin (in radians) at the outer fan edges so fast flicks feel crisp.
 const FAN_EDGE_MARGIN_RAD: f64 = 0.22;
 
+/// Appearance theme mode for File Wheel's achromatic Liquid Glass overlays.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ThemeMode {
+    #[default]
+    System,
+    Dark,
+    Light,
+}
+
+impl ThemeMode {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::System => "system",
+            Self::Dark => "dark",
+            Self::Light => "light",
+        }
+    }
+
+    pub fn from_str_lossy(value: &str) -> Self {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "dark" => Self::Dark,
+            "light" => Self::Light,
+            _ => Self::System,
+        }
+    }
+}
+
 /// Resolved hover state for the two-ring concentric radial wheel.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct WheelHoverState {
@@ -34,6 +61,7 @@ pub struct WheelHoverState {
 #[derive(Debug, Default)]
 pub struct AppState {
     pub paused: bool,
+    pub theme_mode: ThemeMode,
     pub active_files: Vec<PathBuf>,
     pub active_images: Vec<PathBuf>,
     pub convert_actions: Vec<WheelAction>,
@@ -166,17 +194,14 @@ mod tests {
 
     #[test]
     fn outer_left_ring_selects_convert_items_top_to_bottom() {
-        // Middle left -> middle item (index 2 of 5)
         let mid = resolve_two_ring_hover(-180.0, 0.0, 5, 2);
         assert_eq!(mid.active_category, Some(WheelCategory::Convert));
         assert_eq!(mid.hovered_sub_index, Some(2));
 
-        // Upper left -> first item (index 0)
         let top = resolve_two_ring_hover(-100.0, -160.0, 5, 2);
         assert_eq!(top.active_category, Some(WheelCategory::Convert));
         assert_eq!(top.hovered_sub_index, Some(0));
 
-        // Lower left -> last item (index 4)
         let bottom = resolve_two_ring_hover(-100.0, 160.0, 5, 2);
         assert_eq!(bottom.active_category, Some(WheelCategory::Convert));
         assert_eq!(bottom.hovered_sub_index, Some(4));
@@ -191,5 +216,13 @@ mod tests {
         let zip = resolve_two_ring_hover(170.0, 50.0, 5, 2);
         assert_eq!(zip.active_category, Some(WheelCategory::Merge));
         assert_eq!(zip.hovered_sub_index, Some(1));
+    }
+
+    #[test]
+    fn theme_mode_round_trips_and_defaults_to_system() {
+        assert_eq!(ThemeMode::from_str_lossy("dark"), ThemeMode::Dark);
+        assert_eq!(ThemeMode::from_str_lossy(" LIGHT \n"), ThemeMode::Light);
+        assert_eq!(ThemeMode::from_str_lossy("system"), ThemeMode::System);
+        assert_eq!(ThemeMode::from_str_lossy("unknown"), ThemeMode::System);
     }
 }

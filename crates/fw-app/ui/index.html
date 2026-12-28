@@ -10,15 +10,43 @@
     <main id="wheel-root" class="wheel-root">
       <div class="wheel-stage">
         <svg class="wheel-svg" viewBox="0 0 520 520" aria-hidden="true">
+          <defs>
+            <linearGradient id="lg-surface" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" class="lg-stop-top" />
+              <stop offset="100%" class="lg-stop-bottom" />
+            </linearGradient>
+            <linearGradient id="lg-surface-alt" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" class="lg-stop-alt-top" />
+              <stop offset="100%" class="lg-stop-alt-bottom" />
+            </linearGradient>
+            <linearGradient id="lg-surface-hover" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" class="lg-stop-hover-top" />
+              <stop offset="100%" class="lg-stop-hover-bottom" />
+            </linearGradient>
+            <linearGradient id="lg-sheen" x1="15%" y1="0%" x2="85%" y2="100%">
+              <stop offset="0%" class="lg-stop-sheen-hi" />
+              <stop offset="48%" class="lg-stop-sheen-mid" />
+              <stop offset="100%" class="lg-stop-sheen-lo" />
+            </linearGradient>
+            <linearGradient id="lg-rim" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" class="lg-stop-rim-hi" />
+              <stop offset="100%" class="lg-stop-rim-lo" />
+            </linearGradient>
+            <linearGradient id="lg-rim-active" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" class="lg-stop-rim-active-hi" />
+              <stop offset="100%" class="lg-stop-rim-active-lo" />
+            </linearGradient>
+          </defs>
+
           <circle class="wheel-inner-backdrop" cx="260" cy="260" r="126"></circle>
           <g id="wheel-sub-menus"></g>
           <g id="wheel-main-categories"></g>
         </svg>
 
         <div id="wheel-hub" class="wheel-hub">
-          <div id="wheel-hub-cat" class="wheel-hub-cat">FILE WHEEL</div>
+          <div id="wheel-hub-cat" class="wheel-hub-cat">Wheel</div>
           <div id="wheel-hub-title" class="wheel-hub-title">Cancel</div>
-          <div id="wheel-hub-sub" class="wheel-hub-sub">Release to cancel</div>
+          <div id="wheel-hub-sub" class="wheel-hub-sub">Center</div>
         </div>
       </div>
     </main>

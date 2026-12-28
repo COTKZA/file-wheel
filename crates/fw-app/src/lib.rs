@@ -2,6 +2,7 @@ pub mod commands;
 pub mod state;
 pub mod tray;
 
+use std::fs;
 use std::sync::Mutex;
 use std::thread;
 
@@ -15,12 +16,13 @@ use crate::commands::{
     WheelTargetDto,
 };
 use crate::state::{
-    resolve_two_ring_hover, AppState, WHEEL_DEADZONE_LOGICAL_PX, WHEEL_OUTER_RING_START_PX,
-    WHEEL_WINDOW_LOGICAL_SIZE,
+    resolve_two_ring_hover, AppState, ThemeMode, WHEEL_DEADZONE_LOGICAL_PX,
+    WHEEL_OUTER_RING_START_PX, WHEEL_WINDOW_LOGICAL_SIZE,
 };
 
 const TOAST_WINDOW_LOGICAL_WIDTH: f64 = 360.0;
 const TOAST_WINDOW_LOGICAL_HEIGHT: f64 = 110.0;
+const THEME_CONFIG_FILE: &str = "theme.txt";
 
 /// Entry point for the File Wheel desktop application.
 pub fn run() {
@@ -31,9 +33,24 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
-        .invoke_handler(tauri::generate_handler![commands::hide_toast])
+        .invoke_handler(tauri::generate_handler![
+            commands::get_theme,
+            commands::hide_toast
+        ])
+        .on_window_event(|window, event| {
+            if window.label() == "wheel" {
+                if let tauri::WindowEvent::ThemeChanged(theme) = event {
+                    tray::sync_tray_icons_for_os_theme(window.app_handle(), *theme);
+                }
+            }
+        })
         .setup(|app| {
             let handle = app.handle().clone();
+            let initial_theme = load_theme_mode(&handle);
+            if let Ok(mut guard) = handle.state::<Mutex<AppState>>().lock() {
+                guard.theme_mode = initial_theme;
+            }
+
             tray::setup_tray(&handle)?;
 
             configure_overlay_windows(&handle);
@@ -43,6 +60,25 @@ pub fn run() {
         })
         .run(tauri::generate_context!())
         .expect("error while running File Wheel");
+}
+
+fn load_theme_mode<R: Runtime>(app: &AppHandle<R>) -> ThemeMode {
+    let Ok(dir) = app.path().app_config_dir() else {
+        return ThemeMode::System;
+    };
+    let path = dir.join(THEME_CONFIG_FILE);
+    fs::read_to_string(path)
+        .map(|s| ThemeMode::from_str_lossy(&s))
+        .unwrap_or_default()
+}
+
+/// Persist the selected theme mode and broadcast it to all WebView windows.
+pub fn save_theme_mode<R: Runtime>(app: &AppHandle<R>, mode: ThemeMode) {
+    if let Ok(dir) = app.path().app_config_dir() {
+        let _ = fs::create_dir_all(&dir);
+        let _ = fs::write(dir.join(THEME_CONFIG_FILE), mode.as_str());
+    }
+    let _ = app.emit("theme:changed", mode.as_str());
 }
 
 fn configure_overlay_windows<R: Runtime>(app: &AppHandle<R>) {
@@ -169,6 +205,7 @@ fn handle_wheel_event<R: Runtime>(app: &AppHandle<R>, event: MouseWheelEvent) {
                     file_label: format_selection_label(&guard.active_files),
                     deadzone_px: WHEEL_DEADZONE_LOGICAL_PX,
                     outer_ring_start_px: WHEEL_OUTER_RING_START_PX,
+                    theme: guard.theme_mode.as_str().to_string(),
                 }
             };
 
@@ -315,6 +352,7 @@ fn execute_wheel_action(
                     kind: "success".to_string(),
                     title: format!("Converted to {}", target.label()),
                     detail,
+                    theme: String::new(),
                 }
             } else if !ok_paths.is_empty() {
                 ToastPayload {
@@ -326,12 +364,14 @@ fn execute_wheel_action(
                         target.label()
                     ),
                     detail: errors[0].clone(),
+                    theme: String::new(),
                 }
             } else {
                 ToastPayload {
                     kind: "error".to_string(),
                     title: format!("Failed to convert to {}", target.label()),
                     detail: errors[0].clone(),
+                    theme: String::new(),
                 }
             }
         }
@@ -346,12 +386,14 @@ fn execute_wheel_action(
                     kind: "success".to_string(),
                     title: format!("Merged into PDF ({} {page_word})", images.len()),
                     detail: name.to_string(),
+                    theme: String::new(),
                 }
             }
             Err(err) => ToastPayload {
                 kind: "error".to_string(),
                 title: "Failed to merge into PDF".to_string(),
                 detail: err.to_string(),
+                theme: String::new(),
             },
         },
         WheelAction::MergeZip => match merge_selected_files_zip(all_files) {
@@ -365,18 +407,29 @@ fn execute_wheel_action(
                     kind: "success".to_string(),
                     title: format!("Created ZIP ({} {file_word})", all_files.len()),
                     detail: name.to_string(),
+                    theme: String::new(),
                 }
             }
             Err(err) => ToastPayload {
                 kind: "error".to_string(),
                 title: "Failed to create ZIP".to_string(),
                 detail: err.to_string(),
+                theme: String::new(),
             },
         },
     }
 }
 
-fn show_toast<R: Runtime>(app: &AppHandle<R>, payload: ToastPayload) {
+fn show_toast<R: Runtime>(app: &AppHandle<R>, mut payload: ToastPayload) {
+    if let Some(state) = app.try_state::<Mutex<AppState>>() {
+        if let Ok(guard) = state.lock() {
+            payload.theme = guard.theme_mode.as_str().to_string();
+        }
+    }
+    if payload.theme.is_empty() {
+        payload.theme = ThemeMode::System.as_str().to_string();
+    }
+
     if let Some(toast) = app.get_webview_window("toast") {
         position_toast_window(&toast);
         let _ = toast.set_ignore_cursor_events(true);

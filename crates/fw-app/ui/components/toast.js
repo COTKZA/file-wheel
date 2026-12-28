@@ -1,4 +1,5 @@
 import { invokeCommand, listenEvent } from "../utils/ipc.js";
+import { applyTheme, initTheme } from "../utils/theme.js";
 import { getStatusIconSvg } from "./icons.js";
 
 const cardEl = document.getElementById("toast-card");
@@ -12,6 +13,10 @@ let closeWindowTimer = null;
 function showToast(payload) {
   clearTimeout(hideTimer);
   clearTimeout(closeWindowTimer);
+
+  if (typeof payload.theme === "string") {
+    applyTheme(payload.theme);
+  }
 
   const kind = payload.kind || "info";
   cardEl.dataset.kind = kind;
@@ -32,6 +37,7 @@ function showToast(payload) {
 }
 
 async function init() {
+  await initTheme();
   await listenEvent("toast:show", showToast);
 }
 
