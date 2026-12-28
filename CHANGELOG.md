@@ -2,6 +2,12 @@
 
 Plain-English release notes for **File Wheel**.
 
+## 0.5.0 (2026-12-28) - Settings window with Start with Windows and visual Theme picker
+
+- **Solid monochrome Settings window:** added a dedicated **Settings** window opened from the Windows System Tray (with a new theme-adaptive gear icon), built on a clean solid two-layer neutral layout (`Dark`, `Light`, and `System`) with keyboard navigation, Escape-to-close, and live save confirmation.
+- **Start with Windows (`On` / `Off`, default `Off`):** lets you launch File Wheel automatically in the System Tray when you sign in to Windows via `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` (no administrator rights needed), while respecting Windows Task Manager's `StartupApproved` state.
+- **Visual Theme picker synced with System Tray:** added 3 miniature wheel preview cards (**System**, **Dark**, **Light**) inside Settings that stay synced live in both directions with the System Tray **Theme** submenu and icons.
+
 ## 0.4.0 (2026-12-28) - Achromatic Liquid Glass UI, System/Dark/Light themes, and theme-adaptive tray icons
 
 - **Achromatic Liquid Glass UI (`DESIGN.md`):** redesigned the radial wheel and Toast overlays in colorless Liquid Glass (0% saturation) with specular top-edge rims, subtle caustic sheen, monochrome `thesvg.org`-aligned outline SVG icons, and reduced-motion support.

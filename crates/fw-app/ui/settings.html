@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>File Wheel Settings</title>
+    <link rel="stylesheet" href="styles/theme.css" />
+  </head>
+  <body class="settings-page">
+    <main class="settings-app">
+      <header id="settings-header" class="settings-topbar">
+        <div class="settings-brand">
+          <span class="settings-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="9" />
+              <circle cx="12" cy="12" r="3.2" />
+              <path d="M12 3v5.8M12 15.2V21M3 12h5.8M15.2 12H21" />
+            </svg>
+          </span>
+          <div class="settings-title-group">
+            <div class="settings-title-row">
+              <h1 class="settings-title">Settings</h1>
+              <span id="settings-version" class="settings-version">v0.5.0</span>
+            </div>
+            <p class="settings-subtitle">File Wheel</p>
+          </div>
+        </div>
+
+        <button id="settings-close" class="settings-close" type="button" aria-label="Close settings">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <path d="M18 6L6 18M6 6l12 12" />
+          </svg>
+        </button>
+      </header>
+
+      <div class="settings-content">
+        <section class="settings-panel" aria-label="Preferences">
+          <div class="settings-item">
+            <span class="settings-item-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M18.36 6.64a9 9 0 1 1-12.73 0" />
+                <line x1="12" y1="2" x2="12" y2="12" />
+              </svg>
+            </span>
+            <div class="settings-item-copy">
+              <div class="settings-item-title">Start with Windows</div>
+              <div class="settings-item-desc">Launch in the System Tray when you sign in.</div>
+            </div>
+            <div class="settings-switch-group">
+              <span id="startup-status" class="settings-status">Off</span>
+              <button
+                id="startup-toggle"
+                class="settings-switch"
+                type="button"
+                role="switch"
+                aria-checked="false"
+                aria-label="Start with Windows"
+              >
+                <span class="settings-switch-thumb"></span>
+              </button>
+            </div>
+          </div>
+
+          <div id="startup-feedback" class="settings-feedback" role="status" hidden></div>
+
+          <div class="settings-item settings-item-theme">
+            <div class="settings-theme-head">
+              <span class="settings-item-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="12" cy="12" r="9" />
+                  <path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor" stroke="none" />
+                </svg>
+              </span>
+              <div class="settings-item-copy">
+                <div class="settings-item-title">Theme</div>
+                <div class="settings-item-desc">Applies to the wheel, toasts, and tray icons.</div>
+              </div>
+            </div>
+
+            <div class="settings-theme-grid" role="radiogroup" aria-label="Theme">
+              <button class="theme-option is-active" type="button" role="radio" aria-checked="true" tabindex="0" data-theme-option="system">
+                <span class="theme-preview theme-preview-system" aria-hidden="true">
+                  <span class="theme-preview-ring">
+                    <span class="theme-preview-hub"></span>
+                  </span>
+                </span>
+                <span class="theme-option-footer">
+                  <span class="theme-option-label">System</span>
+                  <span class="theme-option-dot" aria-hidden="true"></span>
+                </span>
+              </button>
+
+              <button class="theme-option" type="button" role="radio" aria-checked="false" tabindex="-1" data-theme-option="dark">
+                <span class="theme-preview theme-preview-dark" aria-hidden="true">
+                  <span class="theme-preview-ring">
+                    <span class="theme-preview-hub"></span>
+                  </span>
+                </span>
+                <span class="theme-option-footer">
+                  <span class="theme-option-label">Dark</span>
+                  <span class="theme-option-dot" aria-hidden="true"></span>
+                </span>
+              </button>
+
+              <button class="theme-option" type="button" role="radio" aria-checked="false" tabindex="-1" data-theme-option="light">
+                <span class="theme-preview theme-preview-light" aria-hidden="true">
+                  <span class="theme-preview-ring">
+                    <span class="theme-preview-hub"></span>
+                  </span>
+                </span>
+                <span class="theme-option-footer">
+                  <span class="theme-option-label">Light</span>
+                  <span class="theme-option-dot" aria-hidden="true"></span>
+                </span>
+              </button>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <footer class="settings-footer">
+        <span id="settings-save-note" class="settings-hint">Saved automatically</span>
+        <button id="settings-done" class="settings-btn-primary" type="button">Done</button>
+      </footer>
+    </main>
+
+    <script type="module" src="components/settings.js"></script>
+  </body>
+</html>

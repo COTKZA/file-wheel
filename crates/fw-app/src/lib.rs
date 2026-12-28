@@ -35,14 +35,22 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(tauri::generate_handler![
             commands::get_theme,
+            commands::set_theme,
+            commands::get_settings,
+            commands::set_launch_at_startup,
+            commands::close_settings,
+            commands::drag_settings,
             commands::hide_toast
         ])
-        .on_window_event(|window, event| {
-            if window.label() == "wheel" {
-                if let tauri::WindowEvent::ThemeChanged(theme) = event {
-                    tray::sync_tray_icons_for_os_theme(window.app_handle(), *theme);
-                }
+        .on_window_event(|window, event| match (window.label(), event) {
+            ("wheel", tauri::WindowEvent::ThemeChanged(theme)) => {
+                tray::sync_tray_icons_for_os_theme(window.app_handle(), *theme);
             }
+            ("settings", tauri::WindowEvent::CloseRequested { api, .. }) => {
+                api.prevent_close();
+                let _ = window.hide();
+            }
+            _ => {}
         })
         .setup(|app| {
             let handle = app.handle().clone();
@@ -81,6 +89,17 @@ pub fn save_theme_mode<R: Runtime>(app: &AppHandle<R>, mode: ThemeMode) {
     let _ = app.emit("theme:changed", mode.as_str());
 }
 
+/// Center, show, and focus the Settings window, refreshing its live Windows Registry state.
+pub fn open_settings_window<R: Runtime>(app: &AppHandle<R>) {
+    if let Some(settings) = app.get_webview_window("settings") {
+        let _ = settings.center();
+        let _ = settings.unminimize();
+        let _ = settings.show();
+        let _ = settings.set_focus();
+        let _ = settings.emit("settings:refresh", ());
+    }
+}
+
 fn configure_overlay_windows<R: Runtime>(app: &AppHandle<R>) {
     if let Some(wheel) = app.get_webview_window("wheel") {
         let _ = wheel.set_ignore_cursor_events(true);
@@ -91,6 +110,10 @@ fn configure_overlay_windows<R: Runtime>(app: &AppHandle<R>) {
         let _ = toast.set_ignore_cursor_events(true);
         position_toast_window(&toast);
         let _ = toast.hide();
+    }
+
+    if let Some(settings) = app.get_webview_window("settings") {
+        let _ = settings.hide();
     }
 }
 

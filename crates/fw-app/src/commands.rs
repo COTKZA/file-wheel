@@ -130,6 +130,14 @@ pub struct ToastPayload {
     pub theme: String,
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SettingsSnapshot {
+    pub launch_at_startup: bool,
+    pub theme: String,
+    pub version: String,
+}
+
 /// Filter Explorer/Desktop selection to only supported raster image files.
 pub fn filter_convertible_images(files: &[PathBuf]) -> Vec<PathBuf> {
     files
@@ -223,6 +231,56 @@ pub fn get_theme<R: Runtime>(app: AppHandle<R>) -> String {
         }
     }
     "system".to_string()
+}
+
+/// Update and persist the appearance theme mode, syncing all open WebViews and tray menu items.
+#[tauri::command]
+pub fn set_theme<R: Runtime>(app: AppHandle<R>, mode: String) -> String {
+    let parsed = crate::state::ThemeMode::from_str_lossy(&mode);
+    if let Some(state) = app.try_state::<std::sync::Mutex<crate::state::AppState>>() {
+        if let Ok(mut guard) = state.lock() {
+            guard.theme_mode = parsed;
+        }
+    }
+    crate::save_theme_mode(&app, parsed);
+    crate::tray::sync_tray_for_theme_change(&app, parsed);
+    parsed.as_str().to_string()
+}
+
+/// Return current Settings window values (Windows startup toggle, theme mode, and app version).
+#[tauri::command]
+pub fn get_settings<R: Runtime>(app: AppHandle<R>) -> SettingsSnapshot {
+    let launch_at_startup = fw_win32::is_launch_at_startup_enabled().unwrap_or(false);
+    let theme = get_theme(app.clone());
+    let version = app.package_info().version.to_string();
+    SettingsSnapshot {
+        launch_at_startup,
+        theme,
+        version,
+    }
+}
+
+/// Enable or disable automatic launch when Windows starts, returning the persisted state.
+#[tauri::command]
+pub fn set_launch_at_startup(enabled: bool) -> Result<bool, String> {
+    fw_win32::set_launch_at_startup(enabled).map_err(|err| err.to_string())?;
+    fw_win32::is_launch_at_startup_enabled().map_err(|err| err.to_string())
+}
+
+/// Hide the frameless Settings window without quitting File Wheel.
+#[tauri::command]
+pub fn close_settings<R: Runtime>(app: AppHandle<R>) {
+    if let Some(window) = app.get_webview_window("settings") {
+        let _ = window.hide();
+    }
+}
+
+/// Begin dragging the frameless Settings window when the user drags its custom title bar.
+#[tauri::command]
+pub fn drag_settings<R: Runtime>(app: AppHandle<R>) {
+    if let Some(window) = app.get_webview_window("settings") {
+        let _ = window.start_dragging();
+    }
 }
 
 /// Called by the Toast WebView once its fade-out animation completes.

@@ -43,13 +43,14 @@ file-wheel/
     │   │       └── zip.rs             # Pure-Rust PKZIP 2.0 archiver with DEFLATE compression & UTF-8 filenames
     │   └── tests/
     │       └── converter_tests.rs     # Integration tests covering all formats, multi-page PDF, ZIP merge, and collision naming
-    ├── fw-win32/                      # Windows API library: mouse/keyboard hooks & Explorer/Desktop Shell COM
+    ├── fw-win32/                      # Windows API library: hooks, Explorer/Desktop Shell COM & startup registry
     │   ├── Cargo.toml                 # Crate manifest (`windows` v0.58)
     │   └── src/
     │       ├── lib.rs                 # Public API of `fw-win32`
     │       ├── error.rs               # `Win32Error` enum
     │       ├── hook.rs                # `WH_MOUSE_LL` (250 ms right-click hold) & `WH_KEYBOARD_LL` (`Esc` cancel)
-    │       └── shell.rs               # Reads selected files from File Explorer (incl. Win11 tabs) & Desktop via COM
+    │       ├── shell.rs               # Reads selected files from File Explorer (incl. Win11 tabs) & Desktop via COM
+    │       └── startup.rs             # Reads/toggles Windows auto-start (`HKCU\...\Run` + `StartupApproved\Run`)
     └── fw-app/                        # Tauri v2 desktop app: Overlay Window, Toast, System Tray & NSIS Installer
         ├── build.rs                   # Tauri build script (`tauri_build::build()`)
         ├── Cargo.toml                 # App manifest (`fw-converter`, `fw-win32`, `tauri` v2, dialog, process, updater)
@@ -60,20 +61,22 @@ file-wheel/
         │   ├── app/                   # App & taskbar icons (`icon.ico`, `icon.png`, `32x32`..`128x128@2x.png`, `source-icon.png`)
         │   ├── installer/             # Windows NSIS installer branding bitmaps (`nsis-header.bmp`, `nsis-sidebar.bmp`)
         │   └── tray/                  # Theme-adaptive achromatic Liquid Glass 32×32 System Tray menu icons
-        │       ├── dark/              # Dark theme icons (`pause.png`, `resume.png`, `theme.png`, `update.png`, `quit.png`)
-        │       └── light/             # Light theme icons (`pause.png`, `resume.png`, `theme.png`, `update.png`, `quit.png`)
+        │       ├── dark/              # Dark theme icons (`pause.png`, `resume.png`, `settings.png`, `theme.png`, `update.png`, `quit.png`)
+        │       └── light/             # Light theme icons (`pause.png`, `resume.png`, `settings.png`, `theme.png`, `update.png`, `quit.png`)
         ├── src/
         │   ├── main.rs                # Binary entry point (hides console in Release builds and calls `fw_app::run()`)
-        │   ├── lib.rs                 # App setup: plugins, tray, click-through overlays, hook listener & batch conversion
-        │   ├── commands.rs            # Target calculation, selection labels, IPC DTOs, `get_theme`, and `hide_toast` commands
+        │   ├── lib.rs                 # App setup: plugins, tray, overlay/toast/settings windows, hook listener & batch conversion
+        │   ├── commands.rs            # Target calculation, IPC DTOs, theme/settings/startup commands, and `hide_toast`
         │   ├── state.rs               # Shared runtime state (`AppState`, `ThemeMode`) and two-ring hit resolution
-        │   └── tray.rs                # System Tray menu (`Pause / Resume`, `Theme: System/Dark/Light`, `Check for Updates`, `Quit`)
+        │   └── tray.rs                # System Tray menu (`Pause / Resume`, `Settings`, `Theme: System/Dark/Light`, `Check for Updates`, `Quit`)
         └── ui/                        # WebView frontend (HTML / CSS / local SVG icons / vanilla ES modules)
             ├── index.html             # Radial wheel overlay page (`wheel` window) with Liquid Glass SVG defs
+            ├── settings.html          # Solid monochrome Settings window (`Start with Windows` & `Theme`)
             ├── toast.html             # Bottom-right Toast notification page (`toast` window)
             ├── components/            # UI components and offline monochrome icon registry
             │   ├── icons.js           # Offline monochrome SVG icons (aligned with thesvg.org, inheriting `currentColor`)
             │   ├── radial-wheel.js    # Two-ring SVG wheel renderer (primary categories + expandable side sub-menus)
+            │   ├── settings.js        # Settings window controller (Windows startup toggle, theme switcher, drag/close)
             │   └── toast.js           # Toast notification controller with auto-hide lifecycle
             ├── styles/
             │   └── theme.css          # Achromatic Liquid Glass theme tokens (`System`, `Dark`, `Light`) and transitions

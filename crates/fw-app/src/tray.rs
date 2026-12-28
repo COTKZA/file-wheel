@@ -10,6 +10,7 @@ use tauri_plugin_updater::UpdaterExt;
 use crate::state::{AppState, ThemeMode};
 
 const MENU_TOGGLE_PAUSE: &str = "toggle_pause";
+const MENU_SETTINGS: &str = "open_settings";
 const MENU_THEME_SUBMENU: &str = "theme_menu";
 const MENU_THEME_SYSTEM: &str = "theme_system";
 const MENU_THEME_DARK: &str = "theme_dark";
@@ -20,6 +21,7 @@ const MENU_QUIT: &str = "quit";
 struct TrayIconSet {
     pause: &'static [u8],
     resume: &'static [u8],
+    settings: &'static [u8],
     theme: &'static [u8],
     update: &'static [u8],
     quit: &'static [u8],
@@ -28,6 +30,7 @@ struct TrayIconSet {
 const DARK_ICONS: TrayIconSet = TrayIconSet {
     pause: include_bytes!("../icons/tray/dark/pause.png"),
     resume: include_bytes!("../icons/tray/dark/resume.png"),
+    settings: include_bytes!("../icons/tray/dark/settings.png"),
     theme: include_bytes!("../icons/tray/dark/theme.png"),
     update: include_bytes!("../icons/tray/dark/update.png"),
     quit: include_bytes!("../icons/tray/dark/quit.png"),
@@ -36,15 +39,20 @@ const DARK_ICONS: TrayIconSet = TrayIconSet {
 const LIGHT_ICONS: TrayIconSet = TrayIconSet {
     pause: include_bytes!("../icons/tray/light/pause.png"),
     resume: include_bytes!("../icons/tray/light/resume.png"),
+    settings: include_bytes!("../icons/tray/light/settings.png"),
     theme: include_bytes!("../icons/tray/light/theme.png"),
     update: include_bytes!("../icons/tray/light/update.png"),
     quit: include_bytes!("../icons/tray/light/quit.png"),
 };
 
-/// Cloned handles to System Tray menu items whose icons adapt to theme changes.
+/// Cloned handles to System Tray menu items whose icons or checkmarks adapt to theme changes.
 pub struct TrayMenuHandles<R: Runtime> {
     toggle_pause: IconMenuItem<R>,
+    settings: IconMenuItem<R>,
     theme_submenu: Submenu<R>,
+    theme_system: CheckMenuItem<R>,
+    theme_dark: CheckMenuItem<R>,
+    theme_light: CheckMenuItem<R>,
     check_updates: IconMenuItem<R>,
     quit: IconMenuItem<R>,
 }
@@ -53,7 +61,11 @@ impl<R: Runtime> Clone for TrayMenuHandles<R> {
     fn clone(&self) -> Self {
         Self {
             toggle_pause: self.toggle_pause.clone(),
+            settings: self.settings.clone(),
             theme_submenu: self.theme_submenu.clone(),
+            theme_system: self.theme_system.clone(),
+            theme_dark: self.theme_dark.clone(),
+            theme_light: self.theme_light.clone(),
             check_updates: self.check_updates.clone(),
             quit: self.quit.clone(),
         }
@@ -64,6 +76,7 @@ impl<R: Runtime> Clone for TrayMenuHandles<R> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TrayAction {
     TogglePause,
+    OpenSettings,
     ThemeSystem,
     ThemeDark,
     ThemeLight,
@@ -75,6 +88,7 @@ impl TrayAction {
     pub fn from_menu_id(id: &str) -> Option<Self> {
         match id {
             MENU_TOGGLE_PAUSE => Some(Self::TogglePause),
+            MENU_SETTINGS => Some(Self::OpenSettings),
             MENU_THEME_SYSTEM => Some(Self::ThemeSystem),
             MENU_THEME_DARK => Some(Self::ThemeDark),
             MENU_THEME_LIGHT => Some(Self::ThemeLight),
@@ -116,9 +130,26 @@ fn apply_tray_icons<R: Runtime>(handles: &TrayMenuHandles<R>, paused: bool, is_d
     let icons = icons_for_theme(is_dark);
     let toggle_bytes = if paused { icons.resume } else { icons.pause };
     let _ = handles.toggle_pause.set_icon(load_menu_icon(toggle_bytes));
+    let _ = handles.settings.set_icon(load_menu_icon(icons.settings));
     let _ = handles.theme_submenu.set_icon(load_menu_icon(icons.theme));
     let _ = handles.check_updates.set_icon(load_menu_icon(icons.update));
     let _ = handles.quit.set_icon(load_menu_icon(icons.quit));
+}
+
+/// Sync System Tray theme checkmarks and icons when the theme mode changes from Settings or Tray.
+pub fn sync_tray_for_theme_change<R: Runtime>(app: &AppHandle<R>, mode: ThemeMode) {
+    let paused = app
+        .try_state::<std::sync::Mutex<AppState>>()
+        .and_then(|s| s.lock().ok().map(|g| g.paused))
+        .unwrap_or(false);
+
+    if let Some(handles) = app.try_state::<TrayMenuHandles<R>>() {
+        let _ = handles.theme_system.set_checked(mode == ThemeMode::System);
+        let _ = handles.theme_dark.set_checked(mode == ThemeMode::Dark);
+        let _ = handles.theme_light.set_checked(mode == ThemeMode::Light);
+        let is_dark = resolve_tray_is_dark(mode, detect_os_theme(app));
+        apply_tray_icons(handles.inner(), paused, is_dark);
+    }
 }
 
 /// Sync System Tray menu icons when Windows changes Light/Dark mode while `ThemeMode::System` is active.
@@ -159,6 +190,15 @@ pub fn setup_tray<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
         toggle_label,
         true,
         load_menu_icon(toggle_bytes),
+        None::<&str>,
+    )?;
+
+    let settings_item = IconMenuItem::with_id(
+        app,
+        MENU_SETTINGS,
+        "Settings",
+        true,
+        load_menu_icon(initial_icons.settings),
         None::<&str>,
     )?;
 
@@ -215,20 +255,27 @@ pub fn setup_tray<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
 
     let menu = Menu::with_items(
         app,
-        &[&toggle_pause, &theme_submenu, &check_updates, &separator, &quit],
+        &[
+            &toggle_pause,
+            &settings_item,
+            &theme_submenu,
+            &check_updates,
+            &separator,
+            &quit,
+        ],
     )?;
 
     let menu_handles = TrayMenuHandles {
         toggle_pause: toggle_pause.clone(),
+        settings: settings_item.clone(),
         theme_submenu: theme_submenu.clone(),
+        theme_system: theme_system.clone(),
+        theme_dark: theme_dark.clone(),
+        theme_light: theme_light.clone(),
         check_updates: check_updates.clone(),
         quit: quit.clone(),
     };
     app.manage(menu_handles.clone());
-
-    let system_handle = theme_system.clone();
-    let dark_handle = theme_dark.clone();
-    let light_handle = theme_light.clone();
 
     let mut builder = TrayIconBuilder::new()
         .menu(&menu)
@@ -264,6 +311,9 @@ pub fn setup_tray<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
                             .set_icon(load_menu_icon(icon_bytes));
                     }
                 }
+                TrayAction::OpenSettings => {
+                    crate::open_settings_window(app);
+                }
                 TrayAction::ThemeSystem | TrayAction::ThemeDark | TrayAction::ThemeLight => {
                     let mode = match action {
                         TrayAction::ThemeDark => ThemeMode::Dark,
@@ -271,23 +321,14 @@ pub fn setup_tray<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
                         _ => ThemeMode::System,
                     };
 
-                    let paused = app
-                        .try_state::<std::sync::Mutex<AppState>>()
-                        .and_then(|state| {
-                            state.lock().ok().map(|mut guard| {
-                                guard.theme_mode = mode;
-                                guard.paused
-                            })
-                        })
-                        .unwrap_or(false);
+                    if let Some(state) = app.try_state::<std::sync::Mutex<AppState>>() {
+                        if let Ok(mut guard) = state.lock() {
+                            guard.theme_mode = mode;
+                        }
+                    }
 
-                    let _ = system_handle.set_checked(mode == ThemeMode::System);
-                    let _ = dark_handle.set_checked(mode == ThemeMode::Dark);
-                    let _ = light_handle.set_checked(mode == ThemeMode::Light);
                     crate::save_theme_mode(app, mode);
-
-                    let is_dark = resolve_tray_is_dark(mode, detect_os_theme(app));
-                    apply_tray_icons(&menu_handles, paused, is_dark);
+                    sync_tray_for_theme_change(app, mode);
                 }
                 TrayAction::CheckForUpdates => {
                     let handle = app.clone();
@@ -401,6 +442,7 @@ mod tests {
             let entries = [
                 ("pause", set.pause),
                 ("resume", set.resume),
+                ("settings", set.settings),
                 ("theme", set.theme),
                 ("update", set.update),
                 ("quit", set.quit),
