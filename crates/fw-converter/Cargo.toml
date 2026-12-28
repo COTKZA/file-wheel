@@ -9,3 +9,6 @@ description = "Core offline image conversion and file merging engine for File Wh
 crc32fast = "1"
 flate2 = "1"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "ico", "bmp", "gif", "tiff"] }
+lopdf = { version = "0.34", default-features = false, features = ["nom_parser"] }
+rayon = "1"
+resvg = "0.45"

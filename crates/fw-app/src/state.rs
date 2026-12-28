@@ -160,6 +160,26 @@ pub fn sanitize_custom_dir(raw: &str) -> String {
         .to_string()
 }
 
+/// Maximum number of recent completed actions persisted in `history.json`.
+pub const MAX_RECENT_ITEMS: usize = 5;
+
+/// A single completed File Wheel action displayed in the Settings **Recent** tab.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RecentItem {
+    pub title: String,
+    pub detail: String,
+    pub path: String,
+    pub timestamp_epoch: u64,
+}
+
+/// Insert `item` at the front of `list` (removing duplicates of the same path) and cap at `MAX_RECENT_ITEMS`.
+pub fn push_recent_item(list: &mut Vec<RecentItem>, item: RecentItem) {
+    list.retain(|existing| existing.path != item.path);
+    list.insert(0, item);
+    list.truncate(MAX_RECENT_ITEMS);
+}
+
 /// Persisted user preferences stored in `<app_config_dir>/settings.json`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -170,6 +190,8 @@ pub struct UserSettings {
     pub output_location: OutputLocation,
     pub output_custom_dir: String,
     pub recycle_originals: bool,
+    pub auto_check_updates: bool,
+    pub last_update_check_epoch: u64,
 }
 
 impl Default for UserSettings {
@@ -181,6 +203,8 @@ impl Default for UserSettings {
             output_location: OutputLocation::SameFolder,
             output_custom_dir: String::new(),
             recycle_originals: false,
+            auto_check_updates: false,
+            last_update_check_epoch: 0,
         }
     }
 }
@@ -225,7 +249,10 @@ pub struct AppState {
     pub active_files: Vec<PathBuf>,
     pub active_images: Vec<PathBuf>,
     pub active_zips: Vec<PathBuf>,
+    pub active_pdfs: Vec<PathBuf>,
+    pub has_dirs: bool,
     pub category_slots: Vec<WheelCategorySlot>,
+    pub recent_history: Vec<RecentItem>,
     pub click_pos: Option<(i32, i32)>,
     pub origin_pos: Option<(i32, i32)>,
     pub origin_scale: f64,
@@ -243,6 +270,8 @@ impl AppState {
         self.active_files.clear();
         self.active_images.clear();
         self.active_zips.clear();
+        self.active_pdfs.clear();
+        self.has_dirs = false;
         self.category_slots.clear();
         self.click_pos = None;
         self.origin_pos = None;
@@ -614,5 +643,114 @@ mod tests {
         assert_eq!(clean.output_location, OutputLocation::SameFolder);
         assert_eq!(clean.output_custom_dir, r"D:\Exports");
         assert!(!clean.recycle_originals);
+        assert!(!clean.auto_check_updates);
+        assert_eq!(clean.last_update_check_epoch, 0);
+    }
+
+    #[test]
+    fn recent_history_caps_at_five_and_deduplicates_paths() {
+        let mut list = Vec::new();
+        for i in 1..=7 {
+            push_recent_item(
+                &mut list,
+                RecentItem {
+                    title: format!("Job {i}"),
+                    detail: format!("file_{i}.png"),
+                    path: format!(r"C:\Temp\file_{i}.png"),
+                    timestamp_epoch: i,
+                },
+            );
+        }
+        assert_eq!(list.len(), MAX_RECENT_ITEMS);
+        assert_eq!(list[0].title, "Job 7");
+        assert_eq!(list[4].title, "Job 3");
+
+        // Re-adding an existing path moves it to the top without increasing length.
+        push_recent_item(
+            &mut list,
+            RecentItem {
+                title: "Job 3 again".to_string(),
+                detail: "file_3.png".to_string(),
+                path: r"C:\Temp\file_3.png".to_string(),
+                timestamp_epoch: 99,
+            },
+        );
+        assert_eq!(list.len(), MAX_RECENT_ITEMS);
+        assert_eq!(list[0].title, "Job 3 again");
+    }
+
+    #[test]
+    fn four_category_cardinal_wheel_handles_privacy_and_sticky_sweep() {
+        let deg = PI / 180.0;
+        let slots = vec![
+            WheelCategorySlot {
+                category: WheelCategory::Resize,
+                actions: vec![
+                    WheelAction::Resize(ResizePreset::Half),
+                    WheelAction::Resize(ResizePreset::Max1920),
+                    WheelAction::Resize(ResizePreset::Max1080),
+                ],
+                center_angle_rad: -PI / 2.0,
+                inner_start_rad: -3.0 * PI / 4.0,
+                inner_end_rad: -PI / 4.0,
+                fan_span_rad: 120.0 * deg,
+                fan_clockwise: true,
+                hint: "Slide up",
+            },
+            WheelCategorySlot {
+                category: WheelCategory::Convert,
+                actions: vec![
+                    WheelAction::Convert(ImageFormat::Jpg),
+                    WheelAction::Convert(ImageFormat::Webp),
+                    WheelAction::Convert(ImageFormat::Pdf),
+                    WheelAction::Convert(ImageFormat::Ico),
+                    WheelAction::Convert(ImageFormat::Bmp),
+                ],
+                center_angle_rad: PI,
+                inner_start_rad: 3.0 * PI / 4.0,
+                inner_end_rad: 5.0 * PI / 4.0,
+                fan_span_rad: 156.0 * deg,
+                fan_clockwise: false,
+                hint: "Slide left",
+            },
+            WheelCategorySlot {
+                category: WheelCategory::Merge,
+                actions: vec![WheelAction::MergePdf, WheelAction::MergeZip],
+                center_angle_rad: 0.0,
+                inner_start_rad: -PI / 4.0,
+                inner_end_rad: PI / 4.0,
+                fan_span_rad: 104.0 * deg,
+                fan_clockwise: true,
+                hint: "Slide right",
+            },
+            WheelCategorySlot {
+                category: WheelCategory::Privacy,
+                actions: vec![WheelAction::StripExif],
+                center_angle_rad: PI / 2.0,
+                inner_start_rad: PI / 4.0,
+                inner_end_rad: 3.0 * PI / 4.0,
+                fan_span_rad: 84.0 * deg,
+                fan_clockwise: true,
+                hint: "Slide down",
+            },
+        ];
+
+        let down_inner = resolve_radial_hover(0.0, 90.0, &slots, WheelHoverState::default());
+        assert_eq!(down_inner.active_category, Some(WheelCategory::Privacy));
+        assert_eq!(down_inner.hovered_sub_index, None);
+
+        let down_outer = resolve_radial_hover(0.0, 180.0, &slots, down_inner);
+        assert_eq!(down_outer.active_category, Some(WheelCategory::Privacy));
+        assert_eq!(down_outer.hovered_sub_index, Some(0));
+
+        // Diagonal sweep into upper-left corner of Convert (240° = -120°) stays locked on Convert.
+        let convert_active = WheelHoverState {
+            active_category: Some(WheelCategory::Convert),
+            hovered_sub_index: Some(1),
+        };
+        let a = 240.0_f64 * deg;
+        let hit = resolve_radial_hover(180.0 * a.cos(), 180.0 * a.sin(), &slots, convert_active);
+        assert_eq!(hit.active_category, Some(WheelCategory::Convert));
+        assert_eq!(hit.hovered_sub_index, Some(0));
     }
 }

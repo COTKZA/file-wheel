@@ -11,9 +11,19 @@ const saveNoteEl = document.getElementById("settings-save-note");
 // Tabs
 const tabGeneral = document.getElementById("tab-general");
 const tabOutput = document.getElementById("tab-output");
+const tabRecent = document.getElementById("tab-recent");
+const tabUpdates = document.getElementById("tab-updates");
 const panelGeneral = document.getElementById("panel-general");
 const panelOutput = document.getElementById("panel-output");
-const tabs = [tabGeneral, tabOutput];
+const panelRecent = document.getElementById("panel-recent");
+const panelUpdates = document.getElementById("panel-updates");
+const tabs = [tabGeneral, tabOutput, tabRecent, tabUpdates];
+const panelsByTab = new Map([
+  ["tab-general", panelGeneral],
+  ["tab-output", panelOutput],
+  ["tab-recent", panelRecent],
+  ["tab-updates", panelUpdates],
+]);
 
 // General controls
 const startupToggle = document.getElementById("startup-toggle");
@@ -34,6 +44,22 @@ const openFolderBtn = document.getElementById("open-folder-btn");
 const recycleToggle = document.getElementById("recycle-toggle");
 const recycleStatus = document.getElementById("recycle-status");
 
+// Recent controls
+const clearHistoryBtn = document.getElementById("clear-history-btn");
+const recentListEl = document.getElementById("recent-list");
+
+// Updates controls
+const updateCurrentPill = document.getElementById("update-current-pill");
+const updateStatusDesc = document.getElementById("update-status-desc");
+const checkUpdateBtn = document.getElementById("check-update-btn");
+const installUpdateBtn = document.getElementById("install-update-btn");
+const updateReleaseNotesEl = document.getElementById("update-release-notes");
+const autoUpdateToggle = document.getElementById("auto-update-toggle");
+const autoUpdateStatus = document.getElementById("auto-update-status");
+const rollbackSelect = document.getElementById("rollback-select");
+const rollbackBtn = document.getElementById("rollback-btn");
+const rollbackStatusDesc = document.getElementById("rollback-status-desc");
+
 let state = {
   launchAtStartup: false,
   theme: "system",
@@ -42,12 +68,16 @@ let state = {
   outputLocation: "sameFolder",
   outputCustomDir: "",
   recycleOriginals: false,
+  autoCheckUpdates: false,
 };
 
 let savedTimer = null;
 let holdDelaySaveTimer = null;
 let resetConfirmTimer = null;
 let isResetConfirming = false;
+let rollbackConfirmTimer = null;
+let isRollbackConfirming = false;
+let previousVersionsLoaded = false;
 
 const DEFAULT_STATE = {
   launchAtStartup: false,
@@ -57,6 +87,7 @@ const DEFAULT_STATE = {
   outputLocation: "sameFolder",
   outputCustomDir: "",
   recycleOriginals: false,
+  autoCheckUpdates: false,
 };
 
 function isAtDefaults(s) {
@@ -67,7 +98,8 @@ function isAtDefaults(s) {
     Number(s.outputQuality) === DEFAULT_STATE.outputQuality &&
     s.outputLocation === DEFAULT_STATE.outputLocation &&
     !(s.outputCustomDir && s.outputCustomDir.trim()) &&
-    !s.recycleOriginals
+    !s.recycleOriginals &&
+    !s.autoCheckUpdates
   );
 }
 
@@ -121,17 +153,140 @@ function setFeedback(message) {
   startupFeedback.hidden = false;
 }
 
-function activateTab(tabId) {
-  const isGeneral = tabId === "tab-general";
-  tabGeneral.classList.toggle("is-active", isGeneral);
-  tabGeneral.setAttribute("aria-selected", String(isGeneral));
-  tabGeneral.tabIndex = isGeneral ? 0 : -1;
-  panelGeneral.hidden = !isGeneral;
+function clearRollbackConfirm() {
+  isRollbackConfirming = false;
+  if (rollbackConfirmTimer) {
+    clearTimeout(rollbackConfirmTimer);
+    rollbackConfirmTimer = null;
+  }
+  if (rollbackBtn) {
+    rollbackBtn.textContent = "Roll back";
+    rollbackBtn.classList.remove("is-confirming");
+  }
+}
 
-  tabOutput.classList.toggle("is-active", !isGeneral);
-  tabOutput.setAttribute("aria-selected", String(!isGeneral));
-  tabOutput.tabIndex = isGeneral ? -1 : 0;
-  panelOutput.hidden = isGeneral;
+function formatRelativeTime(epochSecs) {
+  const sec = Number(epochSecs) || 0;
+  if (sec <= 0) return "";
+  const diff = Math.max(0, Math.floor(Date.now() / 1000) - sec);
+  if (diff < 60) return "Just now";
+  if (diff < 3600) return `${Math.floor(diff / 60)}m ago`;
+  if (diff < 86400) return `${Math.floor(diff / 3600)}h ago`;
+  return `${Math.floor(diff / 86400)}d ago`;
+}
+
+function renderRecentHistory(items) {
+  if (!recentListEl || !clearHistoryBtn) return;
+  const list = Array.isArray(items) ? items : [];
+  clearHistoryBtn.disabled = list.length === 0;
+  recentListEl.innerHTML = "";
+  if (list.length === 0) {
+    const empty = document.createElement("div");
+    empty.className = "settings-empty";
+    empty.textContent = "No recent files yet.";
+    recentListEl.appendChild(empty);
+    return;
+  }
+  for (const item of list) {
+    const row = document.createElement("div");
+    row.className = "settings-recent-row";
+
+    const copy = document.createElement("div");
+    copy.className = "settings-recent-copy";
+    const title = document.createElement("div");
+    title.className = "settings-recent-title";
+    title.textContent = item.title || "Processed file";
+    const meta = document.createElement("div");
+    meta.className = "settings-recent-meta";
+    const rel = formatRelativeTime(item.timestampEpoch);
+    meta.textContent = rel ? `${item.detail || ""} · ${rel}` : item.detail || "";
+    meta.title = item.path || "";
+    copy.appendChild(title);
+    copy.appendChild(meta);
+
+    const openBtn = document.createElement("button");
+    openBtn.className = "settings-btn-secondary settings-btn-xs";
+    openBtn.type = "button";
+    openBtn.textContent = "Open";
+    openBtn.addEventListener("click", () => {
+      if (item.path) {
+        invokeCommand("reveal_in_explorer", { path: item.path }).catch(() => {});
+      }
+    });
+
+    row.appendChild(copy);
+    row.appendChild(openBtn);
+    recentListEl.appendChild(row);
+  }
+}
+
+async function refreshRecentHistory() {
+  try {
+    const items = await invokeCommand("get_recent_history");
+    renderRecentHistory(items);
+  } catch {
+    renderRecentHistory([]);
+  }
+}
+
+async function loadPreviousVersions(force = false) {
+  if (!rollbackSelect || !rollbackBtn || !rollbackStatusDesc) return;
+  if (previousVersionsLoaded && !force) return;
+  rollbackSelect.disabled = true;
+  rollbackBtn.disabled = true;
+  rollbackStatusDesc.textContent = "Loading earlier signed releases from GitHub…";
+  try {
+    const versions = await invokeCommand("list_previous_versions");
+    rollbackSelect.innerHTML = "";
+    if (!Array.isArray(versions) || versions.length === 0) {
+      const opt = document.createElement("option");
+      opt.value = "";
+      opt.textContent = "No earlier releases found";
+      rollbackSelect.appendChild(opt);
+      rollbackStatusDesc.textContent = "No older signed installers are available.";
+      previousVersionsLoaded = true;
+      return;
+    }
+    for (const v of versions) {
+      const opt = document.createElement("option");
+      opt.value = v.version;
+      const mb = v.sizeBytes ? ` · ${(v.sizeBytes / (1024 * 1024)).toFixed(1)} MB` : "";
+      opt.textContent = v.publishedAt
+        ? `v${v.version} (${v.publishedAt}${mb})`
+        : `v${v.version}${mb}`;
+      rollbackSelect.appendChild(opt);
+    }
+    rollbackSelect.disabled = false;
+    rollbackBtn.disabled = false;
+    rollbackStatusDesc.textContent = "Verified against File Wheel's signing key before launch.";
+    previousVersionsLoaded = true;
+  } catch (err) {
+    rollbackSelect.innerHTML = "";
+    const opt = document.createElement("option");
+    opt.value = "";
+    opt.textContent = "Could not load releases";
+    rollbackSelect.appendChild(opt);
+    rollbackStatusDesc.textContent = `Could not reach GitHub: ${err}`;
+  }
+}
+
+function activateTab(tabId) {
+  const validId = panelsByTab.has(tabId) ? tabId : "tab-general";
+  for (const tab of tabs) {
+    const active = tab.id === validId;
+    tab.classList.toggle("is-active", active);
+    tab.setAttribute("aria-selected", String(active));
+    tab.tabIndex = active ? 0 : -1;
+    const panel = panelsByTab.get(tab.id);
+    if (panel) {
+      panel.hidden = !active;
+    }
+  }
+  if (validId === "tab-recent") {
+    refreshRecentHistory();
+  } else if (validId === "tab-updates") {
+    loadPreviousVersions(false);
+  }
 }
 
 function renderSwitch(button, statusEl, enabled) {
@@ -155,6 +310,9 @@ function renderAll(snapshot) {
   state = { ...state, ...snapshot };
   if (typeof snapshot.version === "string" && snapshot.version) {
     versionEl.textContent = `v${snapshot.version}`;
+    if (updateCurrentPill) {
+      updateCurrentPill.textContent = `v${snapshot.version}`;
+    }
   }
   renderSwitch(startupToggle, startupStatus, state.launchAtStartup);
   holdDelaySlider.value = String(state.holdDelayMs);
@@ -173,6 +331,9 @@ function renderAll(snapshot) {
   customFolderPath.classList.toggle("is-empty", !hasDir);
   openFolderBtn.disabled = !hasDir;
   renderSwitch(recycleToggle, recycleStatus, state.recycleOriginals);
+  if (autoUpdateToggle && autoUpdateStatus) {
+    renderSwitch(autoUpdateToggle, autoUpdateStatus, state.autoCheckUpdates);
+  }
   syncResetButton();
 }
 
@@ -358,6 +519,113 @@ recycleToggle.addEventListener("click", () => {
   patchSettings({ recycleOriginals: next });
 });
 
+// Auto-update daily check toggle
+if (autoUpdateToggle) {
+  autoUpdateToggle.addEventListener("click", () => {
+    const next = !state.autoCheckUpdates;
+    state.autoCheckUpdates = next;
+    renderSwitch(autoUpdateToggle, autoUpdateStatus, next);
+    syncResetButton();
+    patchSettings({ autoCheckUpdates: next });
+  });
+}
+
+// Recent clear button
+if (clearHistoryBtn) {
+  clearHistoryBtn.addEventListener("click", async () => {
+    clearHistoryBtn.disabled = true;
+    try {
+      await invokeCommand("clear_recent_history");
+      renderRecentHistory([]);
+      flashSaved("History cleared");
+    } catch {
+      renderRecentHistory([]);
+    }
+  });
+}
+
+// Check version & install update
+async function runUpdateCheck() {
+  if (!checkUpdateBtn || checkUpdateBtn.disabled) return;
+  checkUpdateBtn.disabled = true;
+  installUpdateBtn.hidden = true;
+  if (updateReleaseNotesEl) {
+    updateReleaseNotesEl.textContent = "";
+    updateReleaseNotesEl.hidden = true;
+  }
+  updateStatusDesc.textContent = "Checking GitHub Releases…";
+  try {
+    const res = await invokeCommand("check_app_updates");
+    if (res?.error) {
+      updateStatusDesc.textContent = `Check failed: ${res.error}`;
+    } else if (res?.updateAvailable && res?.latestVersion) {
+      updateStatusDesc.textContent = `Version v${res.latestVersion} is available to install.`;
+      installUpdateBtn.textContent = `Update to v${res.latestVersion}`;
+      installUpdateBtn.hidden = false;
+      const notes = typeof res.releaseNotes === "string" ? res.releaseNotes.trim() : "";
+      if (notes && updateReleaseNotesEl) {
+        updateReleaseNotesEl.textContent = notes;
+        updateReleaseNotesEl.hidden = false;
+      }
+    } else {
+      updateStatusDesc.textContent = `You are on the latest version (v${res?.currentVersion || ""}).`;
+    }
+    loadPreviousVersions(true);
+  } catch (err) {
+    updateStatusDesc.textContent = `Check failed: ${err}`;
+  } finally {
+    checkUpdateBtn.disabled = false;
+  }
+}
+
+if (checkUpdateBtn) {
+  checkUpdateBtn.addEventListener("click", runUpdateCheck);
+}
+
+if (installUpdateBtn) {
+  installUpdateBtn.addEventListener("click", async () => {
+    installUpdateBtn.disabled = true;
+    checkUpdateBtn.disabled = true;
+    updateStatusDesc.textContent = "Downloading, verifying signature, and installing…";
+    try {
+      await invokeCommand("install_latest_update");
+    } catch (err) {
+      updateStatusDesc.textContent = `Update failed: ${err}`;
+      installUpdateBtn.disabled = false;
+      checkUpdateBtn.disabled = false;
+    }
+  });
+}
+
+// Roll back to an older signed version (two-step inline confirmation)
+if (rollbackBtn && rollbackSelect) {
+  rollbackSelect.addEventListener("change", clearRollbackConfirm);
+  rollbackBtn.addEventListener("click", async () => {
+    const version = rollbackSelect.value;
+    if (!version || rollbackBtn.disabled) return;
+    if (!isRollbackConfirming) {
+      isRollbackConfirming = true;
+      rollbackBtn.textContent = "Confirm?";
+      rollbackBtn.classList.add("is-confirming");
+      if (rollbackConfirmTimer) clearTimeout(rollbackConfirmTimer);
+      rollbackConfirmTimer = setTimeout(clearRollbackConfirm, 3500);
+      return;
+    }
+
+    clearRollbackConfirm();
+    rollbackBtn.disabled = true;
+    rollbackSelect.disabled = true;
+    rollbackStatusDesc.textContent = `Downloading & verifying v${version}…`;
+    try {
+      await invokeCommand("rollback_to_version", { version });
+    } catch (err) {
+      rollbackStatusDesc.textContent = `Rollback failed: ${err}`;
+      rollbackBtn.disabled = false;
+      rollbackSelect.disabled = false;
+    }
+  });
+}
+
 // Reset defaults (two-step inline confirmation)
 if (resetBtn) {
   resetBtn.addEventListener("click", async () => {
@@ -393,6 +661,7 @@ headerEl.addEventListener("mousedown", (event) => {
 
 function closeWindow() {
   clearResetConfirm();
+  clearRollbackConfirm();
   invokeCommand("close_settings").catch(() => {});
 }
 
@@ -403,6 +672,10 @@ window.addEventListener("keydown", (event) => {
   if (event.key === "Escape") {
     if (isResetConfirming) {
       clearResetConfirm();
+      return;
+    }
+    if (isRollbackConfirming) {
+      clearRollbackConfirm();
       return;
     }
     closeWindow();
@@ -419,6 +692,19 @@ window.addEventListener("keydown", (event) => {
   });
   await listenEvent("settings:refresh", () => {
     refreshSettings();
+    refreshRecentHistory();
+  });
+  await listenEvent("settings:switch-tab", (tabId) => {
+    if (typeof tabId === "string") {
+      activateTab(tabId);
+    }
+  });
+  await listenEvent("updates:check-now", () => {
+    runUpdateCheck();
+  });
+  await listenEvent("history:changed", (items) => {
+    renderRecentHistory(items);
   });
   await refreshSettings();
+  await refreshRecentHistory();
 })();

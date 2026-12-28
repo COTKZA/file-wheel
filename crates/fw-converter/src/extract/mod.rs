@@ -1,11 +1,13 @@
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
 use crc32fast::Hasher;
 use flate2::read::DeflateDecoder;
+use rayon::prelude::*;
 
-use crate::naming::{unique_dir_in_dir, unique_file_path};
+use crate::naming::{reserve_unique_file_path, unique_dir_in_dir};
 use crate::{ConvertError, ConvertOptions};
 
 const SIG_LOCAL_FILE_HEADER: u32 = 0x0403_4b50;
@@ -230,92 +232,112 @@ pub fn extract_zip_with_options(
         }
     };
 
-    let mut total_bytes: u64 = 0;
-    let mut file_count: usize = 0;
-
+    let mut file_entries = Vec::new();
     for entry in entries {
         let Some(rel_path) = sanitize_zip_entry_path(&entry.name)? else {
             continue;
         };
-
         let target_path = dest_root.join(&rel_path);
         if entry.is_dir {
             fs::create_dir_all(&target_path)?;
-            continue;
-        }
-
-        let lh_pos = entry.local_header_offset as usize;
-        if lh_pos + 30 > bytes.len() || read_u32_le(&bytes, lh_pos)? != SIG_LOCAL_FILE_HEADER {
-            return Err(ConvertError::Decode(format!(
-                "invalid local header for {}",
-                entry.name
-            )));
-        }
-
-        let local_name_len = read_u16_le(&bytes, lh_pos + 26)? as usize;
-        let local_extra_len = read_u16_le(&bytes, lh_pos + 28)? as usize;
-        let data_start = lh_pos
-            .checked_add(30)
-            .and_then(|p| p.checked_add(local_name_len))
-            .and_then(|p| p.checked_add(local_extra_len))
-            .ok_or_else(|| ConvertError::Decode("invalid ZIP data offset".to_string()))?;
-        let data_end = data_start
-            .checked_add(entry.comp_size as usize)
-            .filter(|end| *end <= bytes.len())
-            .ok_or_else(|| ConvertError::Decode("truncated ZIP entry payload".to_string()))?;
-
-        let comp_data = &bytes[data_start..data_end];
-        let remaining_budget = MAX_EXTRACT_BYTES.saturating_sub(total_bytes);
-
-        let content = match entry.method {
-            METHOD_STORE => {
-                if comp_data.len() as u64 > remaining_budget {
-                    return Err(ConvertError::Decode(
-                        "archive exceeds 2 GiB safety extraction limit".to_string(),
-                    ));
-                }
-                comp_data.to_vec()
+        } else {
+            if let Some(parent) = target_path.parent() {
+                fs::create_dir_all(parent)?;
             }
-            METHOD_DEFLATE => {
-                let mut dec = DeflateDecoder::new(comp_data).take(remaining_budget.saturating_add(1));
-                let mut out = Vec::new();
-                dec.read_to_end(&mut out)
-                    .map_err(|e| ConvertError::Decode(format!("failed to inflate {}: {e}", entry.name)))?;
-                if out.len() as u64 > remaining_budget {
-                    return Err(ConvertError::Decode(
-                        "archive exceeds 2 GiB safety extraction limit".to_string(),
-                    ));
-                }
-                out
-            }
-            _ => unreachable!(),
-        };
-
-        let mut hasher = Hasher::new();
-        hasher.update(&content);
-        if hasher.finalize() != entry.crc32 {
-            return Err(ConvertError::Decode(format!(
-                "CRC-32 mismatch for {}",
-                entry.name
-            )));
+            file_entries.push((entry, target_path));
         }
-
-        total_bytes = total_bytes.saturating_add(content.len() as u64);
-
-        if let Some(parent) = target_path.parent() {
-            fs::create_dir_all(parent)?;
-        }
-
-        let final_path = match mode {
-            ExtractMode::ToFolder => target_path,
-            ExtractMode::Here => unique_file_path(&target_path),
-        };
-        fs::write(&final_path, &content)?;
-        file_count += 1;
     }
+
+    let total_bytes = AtomicU64::new(0);
+    let file_count = AtomicUsize::new(0);
+
+    file_entries
+        .par_iter()
+        .try_for_each(|(entry, target_path)| -> Result<(), ConvertError> {
+            let lh_pos = entry.local_header_offset as usize;
+            if lh_pos + 30 > bytes.len() || read_u32_le(&bytes, lh_pos)? != SIG_LOCAL_FILE_HEADER {
+                return Err(ConvertError::Decode(format!(
+                    "invalid local header for {}",
+                    entry.name
+                )));
+            }
+
+            let local_name_len = read_u16_le(&bytes, lh_pos + 26)? as usize;
+            let local_extra_len = read_u16_le(&bytes, lh_pos + 28)? as usize;
+            let data_start = lh_pos
+                .checked_add(30)
+                .and_then(|p| p.checked_add(local_name_len))
+                .and_then(|p| p.checked_add(local_extra_len))
+                .ok_or_else(|| ConvertError::Decode("invalid ZIP data offset".to_string()))?;
+            let data_end = data_start
+                .checked_add(entry.comp_size as usize)
+                .filter(|end| *end <= bytes.len())
+                .ok_or_else(|| ConvertError::Decode("truncated ZIP entry payload".to_string()))?;
+
+            let comp_data = &bytes[data_start..data_end];
+            let current_total = total_bytes.load(Ordering::Relaxed);
+            let remaining_budget = MAX_EXTRACT_BYTES.saturating_sub(current_total);
+
+            let content = match entry.method {
+                METHOD_STORE => {
+                    if comp_data.len() as u64 > remaining_budget {
+                        return Err(ConvertError::Decode(
+                            "archive exceeds 2 GiB safety extraction limit".to_string(),
+                        ));
+                    }
+                    comp_data.to_vec()
+                }
+                METHOD_DEFLATE => {
+                    let mut dec =
+                        DeflateDecoder::new(comp_data).take(remaining_budget.saturating_add(1));
+                    let mut out = Vec::new();
+                    dec.read_to_end(&mut out).map_err(|e| {
+                        ConvertError::Decode(format!("failed to inflate {}: {e}", entry.name))
+                    })?;
+                    if out.len() as u64 > remaining_budget {
+                        return Err(ConvertError::Decode(
+                            "archive exceeds 2 GiB safety extraction limit".to_string(),
+                        ));
+                    }
+                    out
+                }
+                _ => unreachable!(),
+            };
+
+            let mut hasher = Hasher::new();
+            hasher.update(&content);
+            if hasher.finalize() != entry.crc32 {
+                return Err(ConvertError::Decode(format!(
+                    "CRC-32 mismatch for {}",
+                    entry.name
+                )));
+            }
+
+            let new_total = total_bytes
+                .fetch_add(content.len() as u64, Ordering::Relaxed)
+                .saturating_add(content.len() as u64);
+            if new_total > MAX_EXTRACT_BYTES {
+                return Err(ConvertError::Decode(
+                    "archive exceeds 2 GiB safety extraction limit".to_string(),
+                ));
+            }
+
+            let final_path = match mode {
+                ExtractMode::ToFolder => target_path.clone(),
+                ExtractMode::Here => reserve_unique_file_path(target_path)?,
+            };
+            if let Err(err) = fs::write(&final_path, &content) {
+                if matches!(mode, ExtractMode::Here) {
+                    let _ = fs::remove_file(&final_path);
+                }
+                return Err(err.into());
+            }
+            file_count.fetch_add(1, Ordering::Relaxed);
+            Ok(())
+        })?;
 
     Ok(ExtractReport {
         output_dir: dest_root,
-        file_count,
+        file_count: file_count.load(Ordering::Relaxed),
     })
 }

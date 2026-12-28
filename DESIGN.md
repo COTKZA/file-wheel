@@ -211,10 +211,13 @@ File Wheel uses two frameless, transparent, always-on-top, click-through overlay
 - **Three-Category Radial Wheel (`wheel` window: `520×520` logical px):** clamped inside the active monitor's usable work area (including negative-coordinate secondary monitors, with `8 px` margin).
   - **Center cancel dead-zone:** `r < 54px` (`104px` hub diameter with `2px` optical gap). Releasing here cancels safely.
   - **Inner primary category ring:** `r = 60px` to `122px` (`62px` radial thickness), label midline at `r = 91px`.
-    - **1+ images selected:** 3 equal `120°` sectors — **Resize** (top, `-90°`), **Convert** (lower-left, `150°`), **Merge** (lower-right, `30°`).
+    - **1+ raster images selected:** 4 cardinal `90°` sectors — **Resize** (top, `-90°`), **Convert** (left, `180°`), **Merge** (right, `0°`), **Privacy** (bottom, `90°`).
+    - **Only `.svg` images selected:** 3 equal `120°` sectors — **Resize** (top), **Convert** (lower-left), **Merge** (lower-right).
+    - **1 `.pdf` selected:** single **PDF** ring (`Split Pages`).
+    - **1+ `.pdf` with 2+ items (no images):** **PDF** (left, `Split Pages`) and **Merge** (right, `Merge PDF` + `Merge ZIP` for 2+ PDFs).
     - **1 `.zip` selected:** single **Extract** ring (`To Folder`, `Extract Here`).
-    - **1+ `.zip` with 2+ total files (no images):** **Extract** (left) and **Merge** (`Merge ZIP`, right).
-    - **2+ other files:** single **Merge** ring (`Merge ZIP`).
+    - **1+ `.zip` with 2+ items (no images/PDF):** **Extract** (left) and **Merge** (`Merge ZIP`, right).
+    - **1+ folders or 2+ other files:** single **Merge** ring (`Merge ZIP`).
   - **Optical channel gap:** `10px` clear breathing ring (`122px–132px`) separating primary categories from expanded outer sub-menus.
   - **Outer expandable fan:** `r = 132px` to `236px` (`104px` radial thickness), label midline at `r = 185px`. Spans scale by item count (`156°` Convert, `120°` Resize, `104°` 2-item fans, `84°` 1-item fans).
   - **Sticky Active Category Hysteresis:** once the cursor enters the outer ring (`r >= 126px`), the expanded category stays locked across its full fan arc (plus `0.22 rad` edge forgiveness) so diagonal drags to corner items never collapse the menu.

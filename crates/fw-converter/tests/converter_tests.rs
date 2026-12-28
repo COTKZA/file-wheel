@@ -5,8 +5,9 @@ use std::path::{Path, PathBuf};
 use flate2::read::DeflateDecoder;
 use fw_converter::{
     convert_batch, convert_file, convert_file_with_options, extract_zip_with_options,
-    is_zip_archive, merge_to_pdf, merge_to_pdf_with_options, merge_to_zip,
-    merge_to_zip_with_options, resize_file_with_options, unique_output_path, ConvertOptions,
+    is_pdf_document, is_svg_file, is_zip_archive, merge_pdfs_with_options, merge_to_pdf,
+    merge_to_pdf_with_options, merge_to_zip, merge_to_zip_with_options, resize_file_with_options,
+    split_pdf_with_options, strip_metadata_with_options, unique_output_path, ConvertOptions,
     ExtractMode, ImageFormat, ResizePreset,
 };
 use image::{ImageFormat as ImgFormat, Rgba, RgbaImage};
@@ -505,6 +506,381 @@ fn extract_rejects_zip_slip_crc_mismatch_and_encrypted_entries() {
     let enc_zip = dir.join("encrypted.zip");
     fs::write(&enc_zip, build_synthetic_zip("secret.txt", b"hidden", 0x0001, false)).unwrap();
     assert!(extract_zip_with_options(&enc_zip, ExtractMode::ToFolder, &ConvertOptions::default()).is_err());
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn merges_folders_recursively_into_zip_with_empty_dirs_and_extracts() {
+    let dir = std::env::temp_dir().join("fw_converter_folder_zip_test");
+    let _ = fs::remove_dir_all(&dir);
+    let root = dir.join("ProjectA");
+    let sub = root.join("nested").join("ไทย");
+    let empty = root.join("empty_dir");
+    fs::create_dir_all(&sub).unwrap();
+    fs::create_dir_all(&empty).unwrap();
+    fs::write(root.join("readme.txt"), b"root file").unwrap();
+    fs::write(sub.join("note.txt"), "ข้อมูลย่อย".as_bytes()).unwrap();
+
+    let zip_path = merge_to_zip(std::slice::from_ref(&root)).expect("folder zip should succeed");
+    assert_eq!(zip_path, dir.join("ProjectA.zip"));
+    assert!(zip_path.exists());
+
+    let extract_dir = dir.join("Out");
+    let report = extract_zip_with_options(
+        &zip_path,
+        ExtractMode::ToFolder,
+        &ConvertOptions {
+            quality: 90,
+            output_dir: Some(extract_dir),
+        },
+    )
+    .expect("extract folder zip should succeed");
+    assert_eq!(report.file_count, 2);
+    assert_eq!(
+        fs::read(report.output_dir.join("ProjectA").join("readme.txt")).unwrap(),
+        b"root file"
+    );
+    assert_eq!(
+        fs::read(
+            report
+                .output_dir
+                .join("ProjectA")
+                .join("nested")
+                .join("ไทย")
+                .join("note.txt")
+        )
+        .unwrap(),
+        "ข้อมูลย่อย".as_bytes()
+    );
+    assert!(report.output_dir.join("ProjectA").join("empty_dir").is_dir());
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn merges_and_splits_real_pdf_documents() {
+    let dir = std::env::temp_dir().join("fw_converter_pdf_tools_test");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+
+    let p1 = dir.join("a.png");
+    let p2 = dir.join("b.png");
+    let p3 = dir.join("c.png");
+    create_sample_png(&p1, 80, 60);
+    create_sample_png(&p2, 90, 70);
+    create_sample_png(&p3, 100, 80);
+
+    let pdf_two = merge_to_pdf(&[p1.clone(), p2]).unwrap();
+    let pdf_one = merge_to_pdf(&[p3]).unwrap();
+    assert!(is_pdf_document(&pdf_two));
+    assert!(!is_pdf_document(&p1));
+
+    let merged = merge_pdfs_with_options(&[pdf_two, pdf_one], &ConvertOptions::default())
+        .expect("merge PDFs should succeed");
+    assert!(merged.exists());
+    let merged_doc = lopdf::Document::load(&merged).expect("merged PDF must load cleanly");
+    assert_eq!(merged_doc.get_pages().len(), 3);
+
+    let split = split_pdf_with_options(&merged, &ConvertOptions::default())
+        .expect("split PDF should succeed");
+    assert_eq!(split.page_count, 3);
+    assert!(split.output_dir.is_dir());
+    let files: Vec<_> = fs::read_dir(&split.output_dir)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .collect();
+    assert_eq!(files.len(), 3);
+    for file in files {
+        let single = lopdf::Document::load(&file).expect("split PDF page must load cleanly");
+        assert_eq!(single.get_pages().len(), 1);
+    }
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn strips_jpeg_and_png_metadata_and_auto_orients_exif() {
+    let dir = std::env::temp_dir().join("fw_converter_privacy_exif_test");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+
+    // 1. Build a valid upright JPEG and inject a fake APP1 (EXIF) segment with Orientation=6 (90° CW).
+    let raw_jpg_path = dir.join("base.jpg");
+    let mut rgb = image::RgbImage::new(40, 20);
+    for p in rgb.pixels_mut() {
+        *p = image::Rgb([120, 150, 200]);
+    }
+    rgb.save_with_format(&raw_jpg_path, ImgFormat::Jpeg).unwrap();
+    let base_jpg = fs::read(&raw_jpg_path).unwrap();
+
+    // Minimal TIFF little-endian EXIF APP1 payload with Orientation = 6 (90 deg CW).
+    let mut exif_payload = Vec::new();
+    exif_payload.extend_from_slice(b"Exif\0\0");
+    exif_payload.extend_from_slice(b"II"); // little-endian
+    exif_payload.extend_from_slice(&42u16.to_le_bytes());
+    exif_payload.extend_from_slice(&8u32.to_le_bytes()); // IFD0 offset
+    exif_payload.extend_from_slice(&1u16.to_le_bytes()); // 1 entry
+    exif_payload.extend_from_slice(&0x0112u16.to_le_bytes()); // Orientation tag
+    exif_payload.extend_from_slice(&3u16.to_le_bytes()); // SHORT
+    exif_payload.extend_from_slice(&1u32.to_le_bytes()); // count = 1
+    exif_payload.extend_from_slice(&6u16.to_le_bytes()); // Rotate 90 CW
+    exif_payload.extend_from_slice(&0u16.to_le_bytes()); // padding
+    exif_payload.extend_from_slice(&0u32.to_le_bytes()); // next IFD = 0
+
+    let seg_len = (exif_payload.len() + 2) as u16;
+    let mut exif_jpg = Vec::new();
+    exif_jpg.extend_from_slice(&base_jpg[0..2]); // SOI
+    exif_jpg.extend_from_slice(&[0xFF, 0xE1]); // APP1
+    exif_jpg.extend_from_slice(&seg_len.to_be_bytes());
+    exif_jpg.extend_from_slice(&exif_payload);
+    exif_jpg.extend_from_slice(&base_jpg[2..]);
+
+    let rotated_src = dir.join("phone_shot.jpg");
+    fs::write(&rotated_src, &exif_jpg).unwrap();
+
+    // Converting should auto-orient 40x20 -> 20x40.
+    let oriented_png = convert_file(&rotated_src, ImageFormat::Png).unwrap();
+    let decoded = image::open(&oriented_png).unwrap();
+    assert_eq!((decoded.width(), decoded.height()), (20, 40));
+
+    // Stripping rotated JPEG should remove Exif bytes and save 20x40 clean output.
+    let clean_rotated = strip_metadata_with_options(&rotated_src, &ConvertOptions::default()).unwrap();
+    let clean_rot_bytes = fs::read(&clean_rotated).unwrap();
+    assert!(!clean_rot_bytes.windows(6).any(|w| w == b"Exif\0\0"));
+    let dec_rot = image::open(&clean_rotated).unwrap();
+    assert_eq!((dec_rot.width(), dec_rot.height()), (20, 40));
+
+    // 2. Upright PNG with injected tEXt chunk -> lossless strip removes tEXt chunk.
+    let png_path = dir.join("meta.png");
+    create_sample_png(&png_path, 32, 32);
+    let mut png_bytes = fs::read(&png_path).unwrap();
+    let text_data = b"Author\0Secret Camera Info";
+    let mut chunk = Vec::new();
+    chunk.extend_from_slice(&(text_data.len() as u32).to_be_bytes());
+    chunk.extend_from_slice(b"tEXt");
+    chunk.extend_from_slice(text_data);
+    let mut hasher = crc32fast::Hasher::new();
+    hasher.update(b"tEXt");
+    hasher.update(text_data);
+    chunk.extend_from_slice(&hasher.finalize().to_be_bytes());
+    // Insert right before IEND (last 12 bytes).
+    let insert_at = png_bytes.len() - 12;
+    png_bytes.splice(insert_at..insert_at, chunk);
+    fs::write(&png_path, &png_bytes).unwrap();
+
+    let clean_png = strip_metadata_with_options(&png_path, &ConvertOptions::default()).unwrap();
+    let clean_png_bytes = fs::read(&clean_png).unwrap();
+    assert!(!clean_png_bytes.windows(4).any(|w| w == b"tEXt"));
+    let dec_png = image::open(&clean_png).unwrap();
+    assert_eq!((dec_png.width(), dec_png.height()), (32, 32));
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn converts_and_resizes_svg_vectors_cleanly() {
+    let dir = std::env::temp_dir().join("fw_converter_svg_test");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+
+    let svg_path = dir.join("icon.svg");
+    fs::write(
+        &svg_path,
+        br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24"><rect x="2" y="2" width="20" height="20" rx="4" fill="#18181b"/><circle cx="12" cy="12" r="5" fill="#fafafa"/></svg>"##,
+    )
+    .unwrap();
+    assert!(is_svg_file(&svg_path));
+    assert!(ImageFormat::is_convertible_source(&svg_path));
+
+    let png_out = convert_file(&svg_path, ImageFormat::Png).expect("SVG -> PNG should succeed");
+    let dec_png = image::open(&png_out).unwrap();
+    assert_eq!((dec_png.width(), dec_png.height()), (512, 512));
+
+    let ico_out = convert_file(&svg_path, ImageFormat::Ico).expect("SVG -> ICO should succeed");
+    let dec_ico = image::open(&ico_out).unwrap();
+    assert!(dec_ico.width() <= 256 && dec_ico.height() <= 256);
+
+    let resized = resize_file_with_options(&svg_path, ResizePreset::Max1080, &ConvertOptions::default())
+        .expect("SVG resize 1080px should succeed");
+    let dec_res = image::open(&resized).unwrap();
+    assert_eq!((dec_res.width(), dec_res.height()), (1080, 1080));
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn pdf_merge_preserves_page_order_and_inherited_mediabox() {
+    use lopdf::{dictionary, Document, Object};
+
+    let dir = std::env::temp_dir().join("fw_converter_pdf_order_test");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+
+    // Create a PDF where Page 1 intentionally has a HIGHER ObjectId than Page 2
+    // and /MediaBox is inherited from the parent /Pages dictionary only.
+    let mut doc = Document::with_version("1.5");
+    let pages_id = doc.new_object_id();
+    let page2_id = doc.add_object(dictionary! {
+        "Type" => "Page",
+        "Parent" => pages_id,
+    });
+    let page1_id = doc.add_object(dictionary! {
+        "Type" => "Page",
+        "Parent" => pages_id,
+    });
+    assert!(page1_id.0 > page2_id.0, "setup requires page1 ID > page2 ID");
+    doc.objects.insert(
+        pages_id,
+        Object::Dictionary(dictionary! {
+            "Type" => "Pages",
+            "Kids" => vec![page1_id.into(), page2_id.into()],
+            "Count" => 2,
+            "MediaBox" => vec![0.into(), 0.into(), 300.into(), 400.into()],
+        }),
+    );
+    let catalog_id = doc.add_object(dictionary! {
+        "Type" => "Catalog",
+        "Pages" => pages_id,
+    });
+    doc.trailer.set("Root", catalog_id);
+    let pdf1 = dir.join("inverted.pdf");
+    doc.save(&pdf1).unwrap();
+
+    // Second PDF with a different page size on its own /Pages root.
+    let mut doc2 = Document::with_version("1.5");
+    let pages2_id = doc2.new_object_id();
+    let p3_id = doc2.add_object(dictionary! {
+        "Type" => "Page",
+        "Parent" => pages2_id,
+    });
+    doc2.objects.insert(
+        pages2_id,
+        Object::Dictionary(dictionary! {
+            "Type" => "Pages",
+            "Kids" => vec![p3_id.into()],
+            "Count" => 1,
+            "MediaBox" => vec![0.into(), 0.into(), 600.into(), 800.into()],
+        }),
+    );
+    let cat2_id = doc2.add_object(dictionary! {
+        "Type" => "Catalog",
+        "Pages" => pages2_id,
+    });
+    doc2.trailer.set("Root", cat2_id);
+    let pdf2 = dir.join("large.pdf");
+    doc2.save(&pdf2).unwrap();
+
+    // Give page 1 of doc1 a distinct CropBox so we can verify visual order (page1 before page2).
+    {
+        let mut edit = Document::load(&pdf1).unwrap();
+        let pids: Vec<_> = edit.get_pages().into_values().collect();
+        edit.get_object_mut(pids[0])
+            .unwrap()
+            .as_dict_mut()
+            .unwrap()
+            .set("CropBox", vec![0.into(), 0.into(), 111.into(), 222.into()]);
+        edit.save(&pdf1).unwrap();
+    }
+
+    let merged_path = merge_pdfs_with_options(&[pdf1, pdf2], &ConvertOptions::default()).unwrap();
+    let merged = Document::load(&merged_path).unwrap();
+    let merged_pages: Vec<_> = merged.get_pages().into_values().collect();
+    assert_eq!(merged_pages.len(), 3);
+
+    // Page 1 must still have CropBox [0,0,111,222].
+    let p1_dict = merged.get_object(merged_pages[0]).unwrap().as_dict().unwrap();
+    assert!(p1_dict.has(b"CropBox"), "Page 1 must stay in position 0");
+    assert_eq!(
+        p1_dict.get(b"MediaBox").unwrap().as_array().unwrap()[2].as_i64().unwrap(),
+        300
+    );
+
+    // Page 3 must retain its inherited MediaBox width = 600.
+    let p3_dict = merged.get_object(merged_pages[2]).unwrap().as_dict().unwrap();
+    assert_eq!(
+        p3_dict.get(b"MediaBox").unwrap().as_array().unwrap()[2].as_i64().unwrap(),
+        600
+    );
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn jpeg_strip_metadata_preserves_icc_profile_while_removing_exif() {
+    let dir = std::env::temp_dir().join("fw_converter_jpeg_icc_test");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+
+    let base_path = dir.join("base.jpg");
+    let mut rgb = image::RgbImage::new(24, 24);
+    for p in rgb.pixels_mut() {
+        *p = image::Rgb([10, 120, 220]);
+    }
+    rgb.save_with_format(&base_path, ImgFormat::Jpeg).unwrap();
+    let base = fs::read(&base_path).unwrap();
+
+    let exif_payload = b"Exif\0\0GPS-SECRET-DATA";
+    let icc_payload = b"ICC_PROFILE\0\x01\x01FAKE-DISPLAY-P3";
+
+    let mut jpg = Vec::new();
+    jpg.extend_from_slice(&base[0..2]); // SOI
+    jpg.extend_from_slice(&[0xFF, 0xE1]); // APP1 Exif
+    jpg.extend_from_slice(&((exif_payload.len() + 2) as u16).to_be_bytes());
+    jpg.extend_from_slice(exif_payload);
+    jpg.extend_from_slice(&[0xFF, 0xE2]); // APP2 ICC_PROFILE
+    jpg.extend_from_slice(&((icc_payload.len() + 2) as u16).to_be_bytes());
+    jpg.extend_from_slice(icc_payload);
+    jpg.extend_from_slice(&base[2..]);
+
+    let input = dir.join("photo.jpg");
+    fs::write(&input, &jpg).unwrap();
+
+    let clean = strip_metadata_with_options(&input, &ConvertOptions::default()).unwrap();
+    let clean_bytes = fs::read(&clean).unwrap();
+    assert!(!clean_bytes.windows(6).any(|w| w == b"Exif\0\0"));
+    assert!(clean_bytes.windows(12).any(|w| w == b"ICC_PROFILE\0"));
+    let dec = image::open(&clean).unwrap();
+    assert_eq!((dec.width(), dec.height()), (24, 24));
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn parallel_conversions_with_same_filename_never_overwrite() {
+    use rayon::prelude::*;
+
+    let dir = std::env::temp_dir().join("fw_converter_parallel_naming_test");
+    let _ = fs::remove_dir_all(&dir);
+    let out_dir = dir.join("out");
+    fs::create_dir_all(dir.join("a")).unwrap();
+    fs::create_dir_all(dir.join("b")).unwrap();
+    fs::create_dir_all(dir.join("c")).unwrap();
+
+    let inputs = vec![
+        dir.join("a").join("dup.png"),
+        dir.join("b").join("dup.png"),
+        dir.join("c").join("dup.png"),
+    ];
+    for p in &inputs {
+        create_sample_png(p, 32, 32);
+    }
+
+    let opts = ConvertOptions {
+        quality: 90,
+        output_dir: Some(out_dir.clone()),
+    };
+    let outputs: Vec<PathBuf> = inputs
+        .par_iter()
+        .map(|p| convert_file_with_options(p, ImageFormat::Jpg, &opts).unwrap())
+        .collect();
+
+    let unique: std::collections::HashSet<_> = outputs.iter().collect();
+    assert_eq!(unique.len(), 3, "expected 3 distinct output files: {outputs:?}");
+    for p in outputs {
+        assert!(p.exists());
+        assert!(fs::metadata(&p).unwrap().len() > 0);
+    }
 
     let _ = fs::remove_dir_all(&dir);
 }

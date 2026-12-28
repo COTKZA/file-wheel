@@ -105,7 +105,7 @@ mod imp {
             if !raw_path.is_null() {
                 if let Ok(path_str) = raw_path.to_string() {
                     let pb = PathBuf::from(path_str);
-                    if pb.is_file() {
+                    if pb.is_file() || pb.is_dir() {
                         paths.push(pb);
                     }
                 }

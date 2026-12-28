@@ -20,7 +20,7 @@
           <div class="settings-title-group">
             <div class="settings-title-row">
               <h1 class="settings-title">Settings</h1>
-              <span id="settings-version" class="settings-version">v0.6.0</span>
+              <span id="settings-version" class="settings-version">v0.7.0</span>
             </div>
             <p class="settings-subtitle">File Wheel</p>
           </div>
@@ -33,9 +33,11 @@
         </button>
       </header>
 
-      <nav class="settings-tabs" role="tablist" aria-label="Settings sections">
+      <nav class="settings-tabs settings-tabs-4" role="tablist" aria-label="Settings sections">
         <button id="tab-general" class="settings-tab is-active" type="button" role="tab" aria-selected="true" aria-controls="panel-general" tabindex="0">General</button>
         <button id="tab-output" class="settings-tab" type="button" role="tab" aria-selected="false" aria-controls="panel-output" tabindex="-1">Output</button>
+        <button id="tab-recent" class="settings-tab" type="button" role="tab" aria-selected="false" aria-controls="panel-recent" tabindex="-1">Recent</button>
+        <button id="tab-updates" class="settings-tab" type="button" role="tab" aria-selected="false" aria-controls="panel-updates" tabindex="-1">Updates</button>
       </nav>
 
       <div class="settings-content">
@@ -246,6 +248,91 @@
               >
                 <span class="settings-switch-thumb"></span>
               </button>
+            </div>
+          </div>
+        </section>
+        <section id="panel-recent" class="settings-panel" role="tabpanel" aria-labelledby="tab-recent" hidden>
+          <div class="settings-item settings-item-compact">
+            <div class="settings-item-copy">
+              <div class="settings-item-title">Recent Activity</div>
+              <div class="settings-item-desc">Last 5 files and folders processed by File Wheel.</div>
+            </div>
+            <button id="clear-history-btn" class="settings-btn-ghost" type="button" disabled>Clear</button>
+          </div>
+          <div id="recent-list" class="settings-recent-list">
+            <div class="settings-empty">No recent files yet.</div>
+          </div>
+        </section>
+
+        <section id="panel-updates" class="settings-panel" role="tabpanel" aria-labelledby="tab-updates" hidden>
+          <div class="settings-item settings-item-stacked">
+            <div class="settings-item-head">
+              <span class="settings-item-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" />
+                  <path d="M21 3v5h-5" />
+                </svg>
+              </span>
+              <div class="settings-item-copy">
+                <div class="settings-item-title">Installed Version</div>
+                <div id="update-status-desc" class="settings-item-desc">Check GitHub Releases for newer signed builds.</div>
+              </div>
+              <span id="update-current-pill" class="settings-value-pill">v0.7.0</span>
+            </div>
+
+            <div class="settings-update-actions">
+              <button id="check-update-btn" class="settings-btn-secondary" type="button">Check version</button>
+              <button id="install-update-btn" class="settings-btn-primary" type="button" hidden>Update now</button>
+            </div>
+
+            <div id="update-release-notes" class="settings-release-notes" hidden></div>
+          </div>
+
+          <div class="settings-item">
+            <span class="settings-item-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="9" />
+                <polyline points="12 7 12 12 15 14" />
+              </svg>
+            </span>
+            <div class="settings-item-copy">
+              <div class="settings-item-title">Check for Updates Automatically</div>
+              <div class="settings-item-desc">Check quietly once a day when File Wheel starts.</div>
+            </div>
+            <div class="settings-switch-group">
+              <span id="auto-update-status" class="settings-status">Off</span>
+              <button
+                id="auto-update-toggle"
+                class="settings-switch"
+                type="button"
+                role="switch"
+                aria-checked="false"
+                aria-label="Check for Updates Automatically"
+              >
+                <span class="settings-switch-thumb"></span>
+              </button>
+            </div>
+          </div>
+
+          <div class="settings-item settings-item-stacked">
+            <div class="settings-item-head">
+              <span class="settings-item-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+                  <path d="M3 3v5h5" />
+                </svg>
+              </span>
+              <div class="settings-item-copy">
+                <div class="settings-item-title">Previous Versions</div>
+                <div id="rollback-status-desc" class="settings-item-desc">Roll back to an earlier signed GitHub release.</div>
+              </div>
+            </div>
+
+            <div class="settings-rollback-row">
+              <select id="rollback-select" class="settings-select" aria-label="Select a previous version" disabled>
+                <option value="">Load previous releases…</option>
+              </select>
+              <button id="rollback-btn" class="settings-btn-secondary" type="button" disabled>Roll back</button>
             </div>
           </div>
         </section>

@@ -11,6 +11,7 @@ const actionEl = document.getElementById("toast-action");
 let hideTimer = null;
 let closeWindowTimer = null;
 let currentRevealPath = null;
+let currentAction = null;
 let isHovered = false;
 
 function clearTimers() {
@@ -26,15 +27,17 @@ function scheduleDismiss(delayMs) {
     cardEl.classList.remove("is-visible");
     closeWindowTimer = setTimeout(() => {
       currentRevealPath = null;
+      currentAction = null;
       isHovered = false;
       invokeCommand("hide_toast");
     }, 240);
   }, delayMs);
 }
 
-function updateClickableState(revealPath) {
+function updateClickableState(revealPath, action) {
   currentRevealPath = typeof revealPath === "string" && revealPath.trim() ? revealPath : null;
-  const clickable = Boolean(currentRevealPath);
+  currentAction = typeof action === "string" && action.trim() ? action : null;
+  const clickable = Boolean(currentRevealPath || currentAction);
   cardEl.classList.toggle("is-clickable", clickable);
   if (actionEl) {
     actionEl.hidden = !clickable;
@@ -42,7 +45,12 @@ function updateClickableState(revealPath) {
   if (clickable) {
     cardEl.setAttribute("role", "button");
     cardEl.setAttribute("tabindex", "0");
-    cardEl.setAttribute("title", "Click to show in File Explorer");
+    cardEl.setAttribute(
+      "title",
+      currentAction === "open_updates"
+        ? "Click to open Updates"
+        : "Click to show in File Explorer"
+    );
   } else {
     cardEl.removeAttribute("role");
     cardEl.removeAttribute("tabindex");
@@ -50,17 +58,23 @@ function updateClickableState(revealPath) {
   }
 }
 
-function revealCurrentOutput() {
-  if (!currentRevealPath) return;
+function activateCurrentToast() {
+  if (!currentRevealPath && !currentAction) return;
   const pathToReveal = currentRevealPath;
+  const actionToRun = currentAction;
   clearTimers();
   currentRevealPath = null;
+  currentAction = null;
   isHovered = false;
   cardEl.classList.remove("is-visible", "is-clickable");
   if (actionEl) {
     actionEl.hidden = true;
   }
-  invokeCommand("reveal_in_explorer", { path: pathToReveal });
+  if (actionToRun === "open_updates") {
+    invokeCommand("open_settings_tab", { tab: "tab-updates" });
+  } else if (pathToReveal) {
+    invokeCommand("reveal_in_explorer", { path: pathToReveal });
+  }
 }
 
 function showToast(payload) {
@@ -78,19 +92,22 @@ function showToast(payload) {
   iconEl.innerHTML = getStatusIconSvg(kind);
   titleEl.textContent = payload.title || "File Wheel";
   detailEl.textContent = payload.detail || "";
-  updateClickableState(persistent ? null : payload.revealPath);
+  updateClickableState(
+    persistent ? null : payload.revealPath,
+    persistent ? null : payload.action
+  );
 
   requestAnimationFrame(() => {
     cardEl.classList.add("is-visible");
   });
 
   if (!persistent) {
-    scheduleDismiss(currentRevealPath ? 3200 : 2800);
+    scheduleDismiss(currentRevealPath || currentAction ? 3600 : 2800);
   }
 }
 
 cardEl.addEventListener("mouseenter", () => {
-  if (!currentRevealPath) return;
+  if (!currentRevealPath && !currentAction) return;
   isHovered = true;
   clearTimers();
 });
@@ -103,13 +120,13 @@ cardEl.addEventListener("mouseleave", () => {
   }
 });
 
-cardEl.addEventListener("click", revealCurrentOutput);
+cardEl.addEventListener("click", activateCurrentToast);
 
 cardEl.addEventListener("keydown", (event) => {
-  if (!currentRevealPath) return;
+  if (!currentRevealPath && !currentAction) return;
   if (event.key === "Enter" || event.key === " ") {
     event.preventDefault();
-    revealCurrentOutput();
+    activateCurrentToast();
   }
 });
 

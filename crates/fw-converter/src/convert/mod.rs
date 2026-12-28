@@ -1,11 +1,13 @@
 pub mod format;
 pub mod raster;
 
+use std::fs;
 use std::path::{Path, PathBuf};
 
 pub use format::ImageFormat;
 
-use crate::{unique_output_path_in_dir, ConvertError};
+use crate::naming::reserve_unique_output_path_in_dir;
+use crate::ConvertError;
 
 /// Configurable output options for conversion and PDF merging.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -40,13 +42,18 @@ pub fn convert_file_with_options(
         return Err(ConvertError::FileNotFound(input.to_path_buf()));
     }
 
-    let output = unique_output_path_in_dir(input, target, options.output_dir.as_deref())?;
+    let output = reserve_unique_output_path_in_dir(input, target, options.output_dir.as_deref())?;
 
-    match target {
+    let result = match target {
         ImageFormat::Pdf => {
-            crate::merge::pdf::convert_to_pdf_with_quality(input, &output, options.quality)?
+            crate::merge::pdf::convert_to_pdf_with_quality(input, &output, options.quality)
         }
-        _ => raster::convert_raster_with_quality(input, &output, target, options.quality)?,
+        _ => raster::convert_raster_with_quality(input, &output, target, options.quality),
+    };
+
+    if let Err(err) = result {
+        let _ = fs::remove_file(&output);
+        return Err(err);
     }
 
     Ok(output)

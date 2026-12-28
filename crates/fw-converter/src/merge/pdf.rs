@@ -3,6 +3,7 @@ use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
 
 use image::codecs::jpeg::JpegEncoder;
+use rayon::prelude::*;
 
 use crate::imaging::{decode_image, flatten_to_rgb8};
 use crate::ConvertError;
@@ -48,10 +49,10 @@ pub fn merge_images_to_pdf_with_quality(
     }
 
     let q = quality.clamp(50, 100);
-    let mut pages = Vec::with_capacity(inputs.len());
-    for input in inputs {
-        pages.push(encode_page(input, q)?);
-    }
+    let pages: Vec<EncodedPdfPage> = inputs
+        .par_iter()
+        .map(|input| encode_page(input, q))
+        .collect::<Result<Vec<_>, _>>()?;
 
     let pdf_bytes = build_multi_image_pdf(&pages);
     let file = File::create(output)?;

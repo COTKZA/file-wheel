@@ -1,11 +1,13 @@
+use std::fs;
 use std::path::{Path, PathBuf};
 
 use image::imageops::FilterType;
 use image::GenericImageView;
 
+use crate::convert::format::is_svg_file;
 use crate::convert::raster::encode_raster_with_quality;
-use crate::imaging::decode_image;
-use crate::naming::unique_suffixed_output_path_in_dir;
+use crate::imaging::{decode_image, decode_svg};
+use crate::naming::reserve_unique_suffixed_output_path_in_dir;
 use crate::{ConvertError, ConvertOptions, ImageFormat};
 
 /// Built-in image downscaling presets exposed on the radial wheel.
@@ -95,23 +97,42 @@ pub fn resize_file_with_options(
     }
 
     let out_fmt = output_format_for_source(input);
-    let img = decode_image(input)?;
-    let (orig_w, orig_h) = img.dimensions();
-    let (new_w, new_h) = preset.target_dimensions(orig_w, orig_h);
-
-    let resized = if (new_w, new_h) != (orig_w, orig_h) {
-        img.resize_exact(new_w, new_h, FilterType::Lanczos3)
+    let resized = if is_svg_file(input) {
+        let max_side = match preset {
+            ResizePreset::Half => None,
+            ResizePreset::Max1920 => Some(1920),
+            ResizePreset::Max1080 => Some(1080),
+        };
+        let img = decode_svg(input, max_side)?;
+        if preset == ResizePreset::Half {
+            let (orig_w, orig_h) = img.dimensions();
+            let (new_w, new_h) = preset.target_dimensions(orig_w, orig_h);
+            img.resize_exact(new_w, new_h, FilterType::Lanczos3)
+        } else {
+            img
+        }
     } else {
-        img
+        let img = decode_image(input)?;
+        let (orig_w, orig_h) = img.dimensions();
+        let (new_w, new_h) = preset.target_dimensions(orig_w, orig_h);
+
+        if (new_w, new_h) != (orig_w, orig_h) {
+            img.resize_exact(new_w, new_h, FilterType::Lanczos3)
+        } else {
+            img
+        }
     };
 
-    let output = unique_suffixed_output_path_in_dir(
+    let output = reserve_unique_suffixed_output_path_in_dir(
         input,
         preset.suffix(),
         out_fmt,
         options.output_dir.as_deref(),
     )?;
 
-    encode_raster_with_quality(&resized, &output, out_fmt, options.quality)?;
+    if let Err(err) = encode_raster_with_quality(&resized, &output, out_fmt, options.quality) {
+        let _ = fs::remove_file(&output);
+        return Err(err);
+    }
     Ok(output)
 }

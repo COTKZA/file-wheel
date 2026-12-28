@@ -2,6 +2,19 @@
 
 Plain-English release notes for **File Wheel**.
 
+## 0.7.0 (2026-12-28) - Folder-to-ZIP, PDF tools, EXIF privacy, SVG, multi-core & 4-tab Settings
+
+- **Folder → ZIP recursive archiving:** right-click-holding a folder (or multiple folders mixed with files) in File Explorer or on the Desktop now opens **Merge → Merge ZIP** and packs the entire directory tree recursively while preserving empty folders and UTF-8/Thai filenames. Skips symlinks to avoid cycles and never includes the output `.zip` inside itself.
+- **Real PDF tools (`Merge PDF` & `Split Pages`):** powered by pure-Rust `lopdf`, right-click-holding a `.pdf` file opens **PDF → Split Pages** (saving individual `<name>_page_01.pdf`, ... files into `<name>_pages\`). Selecting 2+ `.pdf` files adds **Merge → Merge PDF** to combine PDF documents offline without uploading sensitive files.
+- **4-category image wheel with dedicated `Privacy` (`Strip EXIF`):** raster image selections now show 4 cardinal `90°` sectors — **Resize** (top), **Convert** (left), **Merge** (right), and **Privacy** (bottom, **Strip EXIF**). Images are auto-oriented from EXIF metadata during Convert and Resize so sideways phone photos stay upright, and **Strip EXIF** removes EXIF, GPS, camera, and text metadata (`_clean.<ext>`) losslessly on upright JPEG/PNG files.
+- **SVG → PNG / raster / Resize support:** pure-Rust `resvg` lets you convert `.svg` files into `PNG`, `JPG`, `WEBP`, `ICO`, `BMP`, or `PDF` (upscaling tiny icons to at least `512 px` for crisp output), and resize `.svg` vectors directly at `1920 px` or `1080 px`.
+- **Multi-core parallel processing across all engines (`rayon`):** batch **Convert**, **Resize**, **Strip EXIF**, **Merge PDF** (images and PDF loading), **Merge ZIP** / **Folder → ZIP** (bounded parallel chunks), **Extract `.zip`** (parallel entry inflation), and **Split PDF** (parallel page output) all run across CPU cores. Adds atomic path reservation to prevent filename collisions when saving duplicates into the same folder concurrently.
+- **Reliability & UX polish:** fixes PDF merge page ordering and preserves inherited `/Resources`/`/MediaBox`/`/CropBox`/`/Rotate`, preserves JPEG `APP2` (`ICC_PROFILE`) color profiles during **Strip EXIF**, throttles **Working…** Toast updates to `80 ms` without re-showing visible windows, shows `"N items"` when folders are selected, displays short **Release Notes** in **Settings → Updates**, routes System Tray **Check for Updates** straight into **Settings → Updates**, cleans up stale rollback installers in `%TEMP%`, and upgrades `actions/setup-node` to `@v5` in CI.
+- **Distinct paused System Tray icon:** pausing File Wheel now swaps the main taskbar tray icon to a dimmed monochrome pause-badged icon (`icon-paused.png`) with tooltip `File Wheel (Paused)`.
+- **4-tab Settings window (`General`, `Output`, `Recent`, `Updates`):**
+  - **Recent tab:** keeps the last 5 completed files/folders in `history.json` with relative timestamps, one-click **Open** in File Explorer, and a **Clear** button.
+  - **Updates tab:** adds **Check version**, **Update now**, an optional **Check for Updates Automatically** daily toggle (default **Off**; shows a clickable Toast when a newer release exists), and **Previous Versions** rollback that verifies every downloaded older installer against the embedded minisign public key before launching it.
+
 ## 0.6.0 (2026-12-28) - Quick Resize, safe ZIP Extract, 3-category sticky wheel, live Working Toasts & Settings overhaul
 
 - **Quick image resize (`50%`, `1920 px`, `1080 px`):** adds a **Resize** sector at the top of the image radial wheel powered by pure-Rust `Lanczos3` downscaling. Preserves aspect ratio, never upscales smaller images, keeps the source format (falling back to PNG for GIF/TIFF), respects your JPG **Output Quality** and **Save Location**, and appends `_50pct`, `_1920px`, or `_1080px` with collision-safe `_1`/`_2` naming.

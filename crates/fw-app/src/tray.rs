@@ -2,13 +2,12 @@ use tauri::{
     image::Image,
     menu::{CheckMenuItem, IconMenuItem, Menu, PredefinedMenuItem, Submenu},
     tray::TrayIconBuilder,
-    AppHandle, Manager, Runtime, Theme,
+    AppHandle, Emitter, Manager, Runtime, Theme,
 };
-use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
-use tauri_plugin_updater::UpdaterExt;
 
 use crate::state::{AppState, ThemeMode};
 
+const TRAY_ID: &str = "main-tray";
 const MENU_TOGGLE_PAUSE: &str = "toggle_pause";
 const MENU_SETTINGS: &str = "open_settings";
 const MENU_THEME_SUBMENU: &str = "theme_menu";
@@ -17,6 +16,8 @@ const MENU_THEME_DARK: &str = "theme_dark";
 const MENU_THEME_LIGHT: &str = "theme_light";
 const MENU_CHECK_UPDATES: &str = "check_updates";
 const MENU_QUIT: &str = "quit";
+
+const PAUSED_TRAY_ICON: &[u8] = include_bytes!("../icons/app/icon-paused.png");
 
 struct TrayIconSet {
     pause: &'static [u8],
@@ -277,7 +278,7 @@ pub fn setup_tray<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
     };
     app.manage(menu_handles.clone());
 
-    let mut builder = TrayIconBuilder::new()
+    let mut builder = TrayIconBuilder::with_id(TRAY_ID)
         .menu(&menu)
         .tooltip("File Wheel")
         .show_menu_on_left_click(false)
@@ -309,6 +310,18 @@ pub fn setup_tray<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
                         let _ = menu_handles
                             .toggle_pause
                             .set_icon(load_menu_icon(icon_bytes));
+
+                        if let Some(tray) = app.tray_by_id(TRAY_ID) {
+                            if paused {
+                                let _ = tray.set_icon(load_menu_icon(PAUSED_TRAY_ICON));
+                                let _ = tray.set_tooltip(Some("File Wheel (Paused)"));
+                            } else {
+                                if let Some(default_icon) = app.default_window_icon() {
+                                    let _ = tray.set_icon(Some(default_icon.clone()));
+                                }
+                                let _ = tray.set_tooltip(Some("File Wheel"));
+                            }
+                        }
                     }
                 }
                 TrayAction::OpenSettings => {
@@ -331,10 +344,11 @@ pub fn setup_tray<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
                     sync_tray_for_theme_change(app, mode);
                 }
                 TrayAction::CheckForUpdates => {
-                    let handle = app.clone();
-                    tauri::async_runtime::spawn(async move {
-                        check_for_updates(handle).await;
-                    });
+                    crate::open_settings_window(app);
+                    if let Some(settings) = app.get_webview_window("settings") {
+                        let _ = settings.emit("settings:switch-tab", "tab-updates");
+                        let _ = settings.emit("updates:check-now", ());
+                    }
                 }
                 TrayAction::Quit => {
                     app.exit(0);
@@ -348,78 +362,6 @@ pub fn setup_tray<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
 
     builder.build(app)?;
     Ok(())
-}
-
-/// Check GitHub Releases (`latest.json`) for updates, prompt the user, and install if accepted.
-async fn check_for_updates<R: Runtime>(app: AppHandle<R>) {
-    let updater = match app.updater() {
-        Ok(updater) => updater,
-        Err(err) => {
-            app.dialog()
-                .message(format!("Could not start the updater:\n{err}"))
-                .title("File Wheel Update")
-                .kind(MessageDialogKind::Error)
-                .show(|_| {});
-            return;
-        }
-    };
-
-    match updater.check().await {
-        Ok(Some(update)) => {
-            let version = update.version.clone();
-            let current = update.current_version.clone();
-            let handle = app.clone();
-
-            app.dialog()
-                .message(format!(
-                    "Version v{version} is available (you are on v{current}).\nDownload and install it now?"
-                ))
-                .title("Update Available — File Wheel")
-                .kind(MessageDialogKind::Info)
-                .buttons(MessageDialogButtons::OkCancel)
-                .show(move |accepted| {
-                    if !accepted {
-                        return;
-                    }
-
-                    let install_handle = handle.clone();
-                    tauri::async_runtime::spawn(async move {
-                        match update.download_and_install(|_, _| {}, || {}).await {
-                            Ok(()) => {
-                                install_handle.restart();
-                            }
-                            Err(err) => {
-                                install_handle
-                                    .dialog()
-                                    .message(format!(
-                                        "Failed to download or install the update:\n{err}"
-                                    ))
-                                    .title("File Wheel Update")
-                                    .kind(MessageDialogKind::Error)
-                                    .show(|_| {});
-                            }
-                        }
-                    });
-                });
-        }
-        Ok(None) => {
-            app.dialog()
-                .message(format!(
-                    "You are already on the latest version (v{}).",
-                    app.package_info().version
-                ))
-                .title("File Wheel Update")
-                .kind(MessageDialogKind::Info)
-                .show(|_| {});
-        }
-        Err(err) => {
-            app.dialog()
-                .message(format!("Could not check for updates:\n{err}"))
-                .title("File Wheel Update")
-                .kind(MessageDialogKind::Error)
-                .show(|_| {});
-        }
-    }
 }
 
 #[cfg(test)]
@@ -454,5 +396,12 @@ mod tests {
                 assert_eq!(img.height(), 32, "{name}-{variant} height");
             }
         }
+    }
+
+    #[test]
+    fn paused_tray_icon_decodes_as_32x32() {
+        let img = Image::from_bytes(PAUSED_TRAY_ICON).expect("paused tray icon must decode");
+        assert_eq!(img.width(), 32);
+        assert_eq!(img.height(), 32);
     }
 }

@@ -12,21 +12,21 @@ Convert, resize, merge, and extract files directly inside Windows File Explorer 
 
 ## What it does
 
-- **Adaptive radial wheel with sticky hover:** hold right-click over selected files to open the wheel cleanly inside your monitor's usable work area (multi-monitor aware with screen-edge clamping). Images show a 3-category ring (**Resize** top, **Convert** lower-left, **Merge** lower-right); `.zip` archives show **Extract** (paired with **Merge** when 2+ files are selected). Sliding into the outer ring keeps the expanded category locked so diagonal drags never collapse the menu. Release in the center, on an inner wedge, or press `Esc` to cancel.
-- **Convert images offline (6 formats):** converts images to **PNG**, **JPG**, **WEBP**, **PDF**, **ICO** (auto-scaled to ≤256×256), and **BMP**. Hides the source extension when all selected images share the same format, and supports batch conversion.
-- **Quick image resize:** downscales images offline using `Lanczos3` to **`50%`**, **`1920 px`**, or **`1080 px`** (longest side), preserving aspect ratio and never upscaling smaller images. Keeps the source format (falling back to PNG for GIF/TIFF) and appends `_50pct`, `_1920px`, or `_1080px`.
-- **Merge into multi-page PDF or `.zip`:** stitches multiple images sequentially into one PDF (`<name>_merged.pdf`), or packs any two or more files into a UTF-8 `.zip` archive (`<name>_merged.zip`).
-- **Safe offline `.zip` extraction:** right-click-hold a `.zip` file to extract **To Folder** (`<name>\`) or **Extract Here** (with collision-safe `_1`/`_2` renaming). Written in pure Rust with Central Directory parsing, CRC-32 verification, Zip-Slip path blocking, and a 2 GiB extraction safety cap. Password-protected and ZIP64 archives return a clear error.
-- **Live progress & clickable Toasts:** batch conversions, resizes, merges, and extractions show a persistent **Working…** Toast with a live counter (for example `Converting 4 of 12…`) and summarize multiple failures clearly. Click any completed Toast to open File Explorer highlighting the created file (`/select`) or opening the extracted folder directly. Hovering pauses auto-dismiss.
-- **Flexible output & Settings window:** open **Settings** (`480×576`, two tabs: **General** and **Output**) from the System Tray to configure:
-  - **Start with Windows** (`On` / `Off`, default `Off`) via `HKCU\...\Run`.
-  - **Right-click Hold Delay** (`150 ms – 500 ms`, default `250 ms`, with clickable presets) applied live to the Win32 mouse hook.
-  - **Theme** (**System**, **Dark**, or **Light**) with miniature wheel preview cards synced with the System Tray menu.
-  - **Output Quality** (**Small 80%**, **Balanced 90%**, **Max 100%**) for JPG and embedded PDF JPEGs (pure-Rust WEBP encodes losslessly).
-  - **Save Location** (**Same folder** by default, or **Custom** with native **Browse…** and **Open** buttons).
-  - **Move Originals to Recycle Bin** (default **Off**; **Convert only**, never removes originals on Resize, Merge, or Extract).
+- **Adaptive radial wheel with sticky hover:** hold right-click over selected files or folders to open the wheel cleanly inside your monitor's usable work area (multi-monitor aware with screen-edge clamping). Raster images show a 4-category ring (**Resize** top, **Convert** left, **Merge** right, **Privacy** bottom); SVG files show a 3-category ring; `.pdf` files show **PDF** (`Split Pages`) and **Merge** (real **Merge PDF** for 2+ PDFs); `.zip` archives show **Extract**; folders open **Merge ZIP**. Sliding into the outer ring keeps the expanded category locked so diagonal drags never collapse the menu.
+- **Convert images & SVG offline (6 formats):** converts raster images and **SVG** vectors (`resvg`) to **PNG**, **JPG**, **WEBP**, **PDF**, **ICO** (auto-scaled to ≤256×256), and **BMP**, automatically fixing phone photo EXIF orientation. Tiny SVG icons upscale cleanly to at least `512 px`.
+- **Quick image resize & parallel batches:** downscales images offline across all CPU cores (`rayon`) using `Lanczos3` to **`50%`**, **`1920 px`**, or **`1080 px`** (longest side), preserving aspect ratio and never upscaling smaller images. SVG vectors render crisply straight at `1920 px` or `1080 px`.
+- **Privacy — Strip EXIF / GPS:** removes EXIF, GPS location, camera info, XMP, and text metadata into `<name>_clean.<ext>` — losslessly on upright JPEG and PNG files, and with EXIF auto-orientation when rotated.
+- **Real PDF tools (`Merge PDF` & `Split Pages`):** powered by pure-Rust `lopdf`, merges multiple `.pdf` documents offline or splits any `.pdf` into individual page files inside `<name>_pages\`.
+- **Folder → ZIP & multi-file Merge:** packs selected files, folders (recursively preserving empty subfolders and UTF-8 names), or mixed items into `<name>.zip` / `<name>_merged.zip`, or stitches images sequentially into one PDF.
+- **Safe offline `.zip` extraction:** right-click-hold a `.zip` file to extract **To Folder** (`<name>\`) or **Extract Here** (with collision-safe `_1`/`_2` renaming). Pure-Rust Central Directory reader with CRC-32 verification, Zip-Slip path blocking, and a 2 GiB safety cap.
+- **Live progress & clickable Toasts:** batch conversions, resizes, metadata cleanup, merges, splits, and extractions show a persistent **Working…** Toast with a live counter (for example `Converted 4 of 12…`) and summarize multiple failures clearly. Click any completed Toast to open File Explorer highlighting the created file (`/select`) or opening the extracted/split folder directly. Hovering pauses auto-dismiss.
+- **4-tab Settings window (`General`, `Output`, `Recent`, `Updates`):**
+  - **General:** **Start with Windows** (default **Off**), **Right-click Hold Delay** (`150 ms – 500 ms` with clickable presets), and **Theme** (**System**, **Dark**, **Light**) synced with the System Tray.
+  - **Output:** **Output Quality** (**Small 80%**, **Balanced 90%**, **Max 100%**), **Save Location** (**Same folder** or **Custom** with native **Browse…** / **Open**), and **Move Originals to Recycle Bin** (default **Off**; **Convert only**).
+  - **Recent:** last 5 processed files/folders persisted in `history.json` with one-click **Open** and **Clear**.
+  - **Updates:** **Check version**, **Update now**, optional **Check for Updates Automatically** daily toggle (default **Off**), and **Previous Versions** rollback verified with minisign before launch.
   - **Reset defaults** with two-step inline confirmation.
-- **Single-instance quiet tray app:** prevents duplicate tray icons using a Win32 Named Mutex — launching File Wheel again focuses the existing **Settings** window.
+- **Single-instance quiet tray app with paused icon:** prevents duplicate tray icons using a Win32 Named Mutex, and swaps the taskbar tray icon to a dimmed pause badge (`icon-paused.png`) whenever **Pause** is active.
 
 ## Install
 

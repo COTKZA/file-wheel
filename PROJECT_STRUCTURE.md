@@ -31,27 +31,31 @@ file-wheel/
 │       ├── settings-preview.png       # README preview of the solid monochrome Settings window
 │       └── wheel-preview.png          # README preview of the 3-category Liquid Glass radial wheel
 ├── crates/                            # All workspace crates
-    ├── fw-converter/                  # Pure Rust library: offline image conversion, resizing, merging & ZIP extraction (no Windows/Tauri dependency)
-    │   ├── Cargo.toml                 # Crate manifest (pure-Rust `image` v0.25, `flate2`, `crc32fast`)
+    ├── fw-converter/                  # Pure Rust library: offline image conversion, SVG rasterization, resizing, metadata stripping, PDF tools & ZIP (no Windows/Tauri dependency)
+    │   ├── Cargo.toml                 # Crate manifest (pure-Rust `image` v0.25, `lopdf` v0.34, `resvg` v0.45, `flate2`, `crc32fast`)
     │   ├── src/
-    │   │   ├── lib.rs                 # Public API re-exports (`convert_*`, `resize_file_with_options`, `merge_*`, `extract_zip_with_options`, `ConvertOptions`, `ImageFormat`, `ResizePreset`, `ExtractMode`)
+    │   │   ├── lib.rs                 # Public API re-exports (`convert_*`, `resize_*`, `strip_metadata_*`, `merge_pdfs_*`, `split_pdf_*`, `merge_*`, `extract_zip_*`, `is_svg_file`, `is_pdf_document`)
     │   │   ├── error.rs               # `ConvertError` enum
-    │   │   ├── imaging.rs             # Shared image decoding and RGBA-to-RGB8 white-background flattening helpers
+    │   │   ├── imaging.rs             # EXIF auto-orient image decoder, `resvg` SVG rasterizer & RGBA-to-RGB8 flattening helpers
     │   │   ├── naming.rs              # Non-colliding output filenames (`_1`, `_2`, `_merged`, suffixes), unique folders & optional subfolder creation
     │   │   ├── convert/               # Single/batch format conversion category
     │   │   │   ├── mod.rs             # `ConvertOptions`, `convert_file*`, and `convert_batch*` orchestration
-    │   │   │   ├── format.rs          # `ImageFormat`, source detection, and source-extension hiding
+    │   │   │   ├── format.rs          # `ImageFormat`, raster/SVG source detection, and source-extension hiding
     │   │   │   └── raster.rs          # Raster encoding & conversion (`PNG`, `JPG` quality, `WEBP` lossless, `ICO`, `BMP`)
     │   │   ├── extract/               # Safe pure-Rust ZIP archive extraction category
     │   │   │   └── mod.rs             # Central Directory reader (`STORE`/`DEFLATE`), CRC-32 check, Zip-Slip guard & 2 GiB cap
     │   │   ├── merge/                 # Multi-file merge & archive category
     │   │   │   ├── mod.rs             # `merge_to_pdf*` and `merge_to_zip*` orchestration
     │   │   │   ├── pdf.rs             # Single-page & multi-page PDF 1.4 image writer with configurable JPEG quality
-    │   │   │   └── zip.rs             # Pure-Rust PKZIP 2.0 archiver with DEFLATE compression & UTF-8 filenames
+    │   │   │   └── zip.rs             # Pure-Rust PKZIP 2.0 archiver with recursive Folder -> ZIP, empty dirs & UTF-8 filenames
+    │   │   ├── pdf_tools/             # Real PDF document manipulation category (`lopdf`)
+    │   │   │   └── mod.rs             # `is_pdf_document`, `merge_pdfs_with_options`, and `split_pdf_with_options`
+    │   │   ├── privacy/               # Image privacy & metadata cleanup category
+    │   │   │   └── mod.rs             # `strip_metadata_with_options` (lossless JPEG/PNG stripping + EXIF auto-orient fallback)
     │   │   └── resize/                # Quick image downscaling category
-    │   │       └── mod.rs             # `ResizePreset` (`50%`, `1920 px`, `1080 px`) with Lanczos3 & no-upscale guard
+    │   │       └── mod.rs             # `ResizePreset` (`50%`, `1920 px`, `1080 px`) with Lanczos3, vector-sharp SVG & no-upscale guard
     │   └── tests/
-    │       └── converter_tests.rs     # Integration tests covering formats, quality, resize, PDF, ZIP, extract security & collision naming
+    │       └── converter_tests.rs     # Integration tests covering formats, quality, resize, Folder->ZIP, PDF merge/split, EXIF/strip, SVG & ZIP security
     ├── fw-win32/                      # Windows API library: hooks, Explorer/Desktop Shell COM, single-instance, Recycle Bin & startup registry
     │   ├── Cargo.toml                 # Crate manifest (`windows` v0.58)
     │   └── src/
@@ -69,7 +73,7 @@ file-wheel/
         ├── capabilities/
         │   └── default.json           # WebView capabilities for `wheel`, `toast`, and `settings` (`core`, `dialog`, `process`, `updater`)
         ├── icons/                     # Application, installer, and tray icon assets
-        │   ├── app/                   # App & taskbar icons (`icon.ico`, `icon.png`, `32x32`..`128x128@2x.png`, `source-icon.png`)
+        │   ├── app/                   # App & taskbar icons (`icon.ico`, `icon.png`, `icon-paused.png`, `32x32`..`128x128@2x.png`, `source-icon.png`)
         │   ├── installer/             # Windows NSIS installer branding bitmaps (`nsis-header.bmp`, `nsis-sidebar.bmp`)
         │   └── tray/                  # Theme-adaptive achromatic Liquid Glass 32×32 System Tray menu icons
         │       ├── dark/              # Dark theme icons (`pause.png`, `resume.png`, `settings.png`, `theme.png`, `update.png`, `quit.png`)
@@ -87,7 +91,7 @@ file-wheel/
             ├── components/            # UI components and offline monochrome icon registry
             │   ├── icons.js           # Offline monochrome SVG icons (aligned with thesvg.org, inheriting `currentColor`)
             │   ├── radial-wheel.js    # Two-ring SVG wheel renderer (primary categories + expandable side sub-menus)
-            │   ├── settings.js        # Settings controller (tabs, startup, hold delay, theme, quality, custom folder, Recycle Bin & reset)
+            │   ├── settings.js        # Settings controller (4 tabs, startup, hold delay, theme, quality, custom folder, Recent history, Updates/rollback & reset)
             │   └── toast.js           # Clickable Toast notification controller with hover-to-pause & File Explorer reveal
             ├── styles/
             │   └── theme.css          # Achromatic Liquid Glass theme tokens (`System`, `Dark`, `Light`) and transitions

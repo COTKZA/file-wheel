@@ -1,7 +1,10 @@
-use std::fs;
+use std::fs::{self, OpenOptions};
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 use crate::{ConvertError, ImageFormat};
+
+static NAMING_LOCK: Mutex<()> = Mutex::new(());
 
 /// Build a non-colliding output path in the same directory as `input`.
 ///
@@ -149,6 +152,113 @@ pub fn unique_file_path(path: &Path) -> PathBuf {
         let candidate = parent.join(file_name);
         if !candidate.exists() {
             return candidate;
+        }
+        index += 1;
+    }
+}
+
+fn reserve_in_dir(parent: &Path, base_name: &str, ext: &str) -> Result<PathBuf, ConvertError> {
+    let _guard = NAMING_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    fs::create_dir_all(parent)?;
+
+    let first = parent.join(format!("{base_name}.{ext}"));
+    if OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&first)
+        .is_ok()
+    {
+        return Ok(first);
+    }
+
+    let mut index: u32 = 1;
+    loop {
+        let candidate = parent.join(format!("{base_name}_{index}.{ext}"));
+        if OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&candidate)
+            .is_ok()
+        {
+            return Ok(candidate);
+        }
+        index += 1;
+    }
+}
+
+/// Atomically reserve a non-colliding output path (safe under concurrent `rayon` threads).
+pub(crate) fn reserve_unique_output_path_in_dir(
+    input: &Path,
+    target: ImageFormat,
+    output_dir: Option<&Path>,
+) -> Result<PathBuf, ConvertError> {
+    let dir = match output_dir {
+        Some(custom) => custom,
+        None => input.parent().unwrap_or_else(|| Path::new(".")),
+    };
+    let stem = input
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .ok_or_else(|| ConvertError::InvalidFileName(input.to_path_buf()))?;
+
+    reserve_in_dir(dir, stem, target.extension())
+}
+
+/// Atomically reserve a non-colliding suffixed output path (safe under concurrent `rayon` threads).
+pub(crate) fn reserve_unique_suffixed_output_path_in_dir(
+    input: &Path,
+    suffix: &str,
+    target: ImageFormat,
+    output_dir: Option<&Path>,
+) -> Result<PathBuf, ConvertError> {
+    let dir = match output_dir {
+        Some(custom) => custom,
+        None => input.parent().unwrap_or_else(|| Path::new(".")),
+    };
+    let stem = input
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .ok_or_else(|| ConvertError::InvalidFileName(input.to_path_buf()))?;
+
+    let base_name = format!("{stem}{suffix}");
+    reserve_in_dir(dir, &base_name, target.extension())
+}
+
+/// Atomically reserve a non-colliding file path (used by parallel `Extract Here`).
+pub(crate) fn reserve_unique_file_path(path: &Path) -> Result<PathBuf, ConvertError> {
+    let _guard = NAMING_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let parent = path.parent().unwrap_or_else(|| Path::new("."));
+    fs::create_dir_all(parent)?;
+
+    if OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)
+        .is_ok()
+    {
+        return Ok(path.to_path_buf());
+    }
+
+    let stem = path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("file");
+    let ext = path.extension().and_then(|e| e.to_str());
+
+    let mut index: u32 = 1;
+    loop {
+        let file_name = match ext {
+            Some(e) if !e.is_empty() => format!("{stem}_{index}.{e}"),
+            _ => format!("{stem}_{index}"),
+        };
+        let candidate = parent.join(file_name);
+        if OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&candidate)
+            .is_ok()
+        {
+            return Ok(candidate);
         }
         index += 1;
     }

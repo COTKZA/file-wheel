@@ -66,14 +66,14 @@ impl ImageFormat {
             .and_then(Self::from_extension)
     }
 
-    /// Check whether `path` is a supported raster source image that File Wheel can convert.
+    /// Check whether `path` is a supported raster or SVG source image that File Wheel can convert.
     pub fn is_convertible_source(path: &Path) -> bool {
         let Some(ext) = path.extension().and_then(|e| e.to_str()) else {
             return false;
         };
         matches!(
             ext.to_ascii_lowercase().as_str(),
-            "png" | "jpg" | "jpeg" | "webp" | "ico" | "bmp" | "gif" | "tif" | "tiff"
+            "png" | "jpg" | "jpeg" | "webp" | "ico" | "bmp" | "gif" | "tif" | "tiff" | "svg"
         )
     }
 
@@ -84,4 +84,12 @@ impl ImageFormat {
             .filter(|fmt| Some(*fmt) != source)
             .collect()
     }
+}
+
+/// Check whether `path` has a `.svg` extension (case-insensitive).
+pub fn is_svg_file(path: &Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .map(|ext| ext.eq_ignore_ascii_case("svg"))
+        .unwrap_or(false)
 }

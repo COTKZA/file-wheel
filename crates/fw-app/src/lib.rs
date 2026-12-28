@@ -3,34 +3,51 @@ pub mod state;
 pub mod tray;
 
 use std::fs;
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::Mutex;
 use std::thread;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use fw_converter::{
-    convert_file_with_options, extract_zip_with_options, resize_file_with_options, ConvertOptions,
+    convert_file_with_options, extract_zip_with_options, merge_pdfs_with_options,
+    resize_file_with_options, split_pdf_with_options, strip_metadata_with_options, ConvertOptions,
     ExtractMode,
 };
 use fw_win32::{
     acquire_single_instance, get_selected_explorer_files, move_to_recycle_bin, start_mouse_hook,
     HookConfig, MouseWheelEvent, SingleInstanceOutcome,
 };
+use rayon::prelude::*;
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, Runtime};
+use tauri_plugin_updater::UpdaterExt;
 
 use crate::commands::{
-    available_category_slots, filter_convertible_images, filter_zip_archives,
-    format_selection_label, merge_selected_files_zip, merge_selected_images_pdf, ToastPayload,
-    WheelAction, WheelCategoryGroupDto, WheelMovePayload, WheelOpenPayload,
+    available_category_slots, filter_convertible_images, filter_pdf_documents, filter_zip_archives,
+    format_selection_label, has_any_directory, merge_selected_files_zip, merge_selected_images_pdf,
+    ToastPayload, WheelAction, WheelCategoryGroupDto, WheelMovePayload, WheelOpenPayload,
 };
 use crate::state::{
-    clamp_wheel_to_work_area, resolve_radial_hover, AppState, OutputLocation, ThemeMode,
-    UserSettings, CLAMPED_RELEASE_MOVE_THRESHOLD_PX, WHEEL_DEADZONE_LOGICAL_PX,
-    WHEEL_EDGE_MARGIN_LOGICAL_PX, WHEEL_OUTER_RING_START_PX, WHEEL_WINDOW_LOGICAL_SIZE,
+    clamp_wheel_to_work_area, push_recent_item, resolve_radial_hover, AppState, OutputLocation,
+    RecentItem, ThemeMode, UserSettings, CLAMPED_RELEASE_MOVE_THRESHOLD_PX,
+    WHEEL_DEADZONE_LOGICAL_PX, WHEEL_EDGE_MARGIN_LOGICAL_PX, WHEEL_OUTER_RING_START_PX,
+    WHEEL_WINDOW_LOGICAL_SIZE,
 };
 
 const TOAST_WINDOW_LOGICAL_WIDTH: f64 = 360.0;
 const TOAST_WINDOW_LOGICAL_HEIGHT: f64 = 110.0;
 const SETTINGS_CONFIG_FILE: &str = "settings.json";
+const HISTORY_CONFIG_FILE: &str = "history.json";
 const LEGACY_THEME_CONFIG_FILE: &str = "theme.txt";
+const DAILY_UPDATE_INTERVAL_SECS: u64 = 86_400;
+const WORKING_TOAST_THROTTLE_MS: u64 = 80;
+
+static TOAST_VISIBLE: AtomicBool = AtomicBool::new(false);
+static LAST_WORKING_TOAST_MS: AtomicU64 = AtomicU64::new(0);
+
+/// Mark the Toast overlay as hidden so the next Toast re-positions and shows cleanly.
+pub fn mark_toast_hidden() {
+    TOAST_VISIBLE.store(false, Ordering::Release);
+}
 
 /// Entry point for the File Wheel desktop application.
 pub fn run() {
@@ -58,6 +75,13 @@ pub fn run() {
             commands::pick_output_folder,
             commands::open_output_folder,
             commands::set_launch_at_startup,
+            commands::get_recent_history,
+            commands::clear_recent_history,
+            commands::open_settings_tab,
+            commands::check_app_updates,
+            commands::install_latest_update,
+            commands::list_previous_versions,
+            commands::rollback_to_version,
             commands::reset_settings,
             commands::close_settings,
             commands::drag_settings,
@@ -77,9 +101,11 @@ pub fn run() {
         .setup(move |app| {
             let handle = app.handle().clone();
             let initial_settings = load_user_settings(&handle);
+            let initial_history = load_recent_history(&handle);
             let initial_hold_ms = initial_settings.hold_delay_ms;
             if let Ok(mut guard) = handle.state::<Mutex<AppState>>().lock() {
                 guard.settings = initial_settings;
+                guard.recent_history = initial_history;
             }
 
             if let Some(mut guard) = single_instance_guard {
@@ -92,7 +118,9 @@ pub fn run() {
 
             tray::setup_tray(&handle)?;
 
+            commands::cleanup_stale_rollback_files();
             configure_overlay_windows(&handle);
+            spawn_auto_update_checker(handle.clone());
             spawn_mouse_hook_listener(handle, initial_hold_ms);
 
             Ok(())
@@ -129,6 +157,116 @@ pub fn save_user_settings<R: Runtime>(app: &AppHandle<R>, settings: &UserSetting
             let _ = fs::write(dir.join(SETTINGS_CONFIG_FILE), json);
         }
     }
+}
+
+fn load_recent_history<R: Runtime>(app: &AppHandle<R>) -> Vec<RecentItem> {
+    let Ok(dir) = app.path().app_config_dir() else {
+        return Vec::new();
+    };
+    let path = dir.join(HISTORY_CONFIG_FILE);
+    if let Ok(raw) = fs::read_to_string(path) {
+        if let Ok(mut items) = serde_json::from_str::<Vec<RecentItem>>(&raw) {
+            items.truncate(crate::state::MAX_RECENT_ITEMS);
+            return items;
+        }
+    }
+    Vec::new()
+}
+
+/// Persist the recent activity list to `<app_config_dir>/history.json`.
+pub fn save_recent_history<R: Runtime>(app: &AppHandle<R>, items: &[RecentItem]) {
+    if let Ok(dir) = app.path().app_config_dir() {
+        let _ = fs::create_dir_all(&dir);
+        if let Ok(json) = serde_json::to_string_pretty(items) {
+            let _ = fs::write(dir.join(HISTORY_CONFIG_FILE), json);
+        }
+    }
+}
+
+fn record_recent_from_toast<R: Runtime>(app: &AppHandle<R>, payload: &ToastPayload) {
+    let Some(ref path) = payload.reveal_path else {
+        return;
+    };
+    if payload.kind == "error" || payload.kind == "working" || payload.action.is_some() {
+        return;
+    }
+    let timestamp_epoch = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let item = RecentItem {
+        title: payload.title.clone(),
+        detail: payload.detail.clone(),
+        path: path.clone(),
+        timestamp_epoch,
+    };
+    let updated = app.try_state::<Mutex<AppState>>().and_then(|state| {
+        state.lock().ok().map(|mut guard| {
+            push_recent_item(&mut guard.recent_history, item);
+            guard.recent_history.clone()
+        })
+    });
+    if let Some(list) = updated {
+        save_recent_history(app, &list);
+        let _ = app.emit("history:changed", list);
+    }
+}
+
+fn spawn_auto_update_checker<R: Runtime>(app: AppHandle<R>) {
+    thread::spawn(move || {
+        thread::sleep(Duration::from_secs(15));
+        tauri::async_runtime::spawn(async move {
+            let should_check = app
+                .try_state::<Mutex<AppState>>()
+                .and_then(|state| {
+                    state.lock().ok().map(|guard| {
+                        let now = SystemTime::now()
+                            .duration_since(UNIX_EPOCH)
+                            .map(|d| d.as_secs())
+                            .unwrap_or(0);
+                        guard.settings.auto_check_updates
+                            && now.saturating_sub(guard.settings.last_update_check_epoch)
+                                >= DAILY_UPDATE_INTERVAL_SECS
+                    })
+                })
+                .unwrap_or(false);
+            if !should_check {
+                return;
+            }
+
+            let now = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|d| d.as_secs())
+                .unwrap_or(0);
+            let updated = app.try_state::<Mutex<AppState>>().and_then(|state| {
+                state.lock().ok().map(|mut guard| {
+                    guard.settings.last_update_check_epoch = now;
+                    guard.settings.clone()
+                })
+            });
+            if let Some(s) = updated {
+                save_user_settings(&app, &s);
+            }
+
+            let Ok(updater) = app.updater() else {
+                return;
+            };
+            if let Ok(Some(update)) = updater.check().await {
+                show_toast(
+                    &app,
+                    ToastPayload {
+                        kind: "info".to_string(),
+                        title: "Update available".to_string(),
+                        detail: format!("File Wheel v{} — Click to install", update.version),
+                        theme: String::new(),
+                        reveal_path: None,
+                        persistent: false,
+                        action: Some("open_updates".to_string()),
+                    },
+                );
+            }
+        });
+    });
 }
 
 /// Persist the selected theme mode inside `settings.json` and broadcast it to all WebView windows.
@@ -220,7 +358,9 @@ fn spawn_mouse_hook_listener<R: Runtime>(app: AppHandle<R>, initial_hold_ms: u64
         let all_files = ctx.selected_files;
         let images = filter_convertible_images(&all_files);
         let zips = filter_zip_archives(&all_files);
-        let slots = available_category_slots(&all_files, &images, &zips);
+        let pdfs = filter_pdf_documents(&all_files);
+        let has_dirs = has_any_directory(&all_files);
+        let slots = available_category_slots(&all_files, &images, &zips, &pdfs);
         if slots.is_empty() {
             return false;
         }
@@ -229,6 +369,8 @@ fn spawn_mouse_hook_listener<R: Runtime>(app: AppHandle<R>, initial_hold_ms: u64
             guard.active_files = all_files;
             guard.active_images = images;
             guard.active_zips = zips;
+            guard.active_pdfs = pdfs;
+            guard.has_dirs = has_dirs;
             guard.category_slots = slots;
             guard.click_pos = Some((x, y));
             guard.origin_pos = Some((x, y));
@@ -409,6 +551,8 @@ fn handle_wheel_event<R: Runtime>(app: &AppHandle<R>, event: MouseWheelEvent) {
                 let all_files = std::mem::take(&mut guard.active_files);
                 let images = std::mem::take(&mut guard.active_images);
                 let zips = std::mem::take(&mut guard.active_zips);
+                let pdfs = std::mem::take(&mut guard.active_pdfs);
+                let has_dirs = std::mem::take(&mut guard.has_dirs);
                 let slots = std::mem::take(&mut guard.category_slots);
                 let prev_hover = guard.hover;
                 let settings = guard.settings.clone();
@@ -451,11 +595,11 @@ fn handle_wheel_event<R: Runtime>(app: &AppHandle<R>, event: MouseWheelEvent) {
                         slot.actions.get(sub_idx).copied()
                     });
 
-                    chosen_action.map(|act| (all_files, images, zips, act, settings))
+                    chosen_action.map(|act| (all_files, images, zips, pdfs, has_dirs, act, settings))
                 }
             };
 
-            let Some((all_files, images, zips, action, settings)) = selection else {
+            let Some((all_files, images, zips, pdfs, has_dirs, action, settings)) = selection else {
                 return;
             };
 
@@ -466,9 +610,12 @@ fn handle_wheel_event<R: Runtime>(app: &AppHandle<R>, event: MouseWheelEvent) {
                     &all_files,
                     &images,
                     &zips,
+                    &pdfs,
+                    has_dirs,
                     action,
                     &settings,
                 );
+                record_recent_from_toast(&toast_handle, &payload);
                 show_toast(&toast_handle, payload);
             });
         }
@@ -524,7 +671,32 @@ fn short_file_name(path: &std::path::Path) -> &str {
         .unwrap_or("file")
 }
 
+fn now_epoch_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
 fn show_working_toast<R: Runtime>(app: &AppHandle<R>, title: &str, detail: &str) {
+    show_working_toast_throttled(app, title, detail, true);
+}
+
+fn show_working_toast_throttled<R: Runtime>(
+    app: &AppHandle<R>,
+    title: &str,
+    detail: &str,
+    force: bool,
+) {
+    let now = now_epoch_ms();
+    if !force {
+        let last = LAST_WORKING_TOAST_MS.load(Ordering::Relaxed);
+        if now.saturating_sub(last) < WORKING_TOAST_THROTTLE_MS {
+            return;
+        }
+    }
+    LAST_WORKING_TOAST_MS.store(now, Ordering::Relaxed);
+
     show_toast(
         app,
         ToastPayload {
@@ -534,15 +706,19 @@ fn show_working_toast<R: Runtime>(app: &AppHandle<R>, title: &str, detail: &str)
             theme: String::new(),
             reveal_path: None,
             persistent: true,
+            action: None,
         },
     );
 }
 
+#[allow(clippy::too_many_arguments)]
 fn execute_wheel_action<R: Runtime>(
     app: &AppHandle<R>,
     all_files: &[std::path::PathBuf],
     images: &[std::path::PathBuf],
     zips: &[std::path::PathBuf],
+    pdfs: &[std::path::PathBuf],
+    has_dirs: bool,
     action: WheelAction,
     settings: &UserSettings,
 ) -> ToastPayload {
@@ -551,24 +727,43 @@ fn execute_wheel_action<R: Runtime>(
     match action {
         WheelAction::Convert(target) => {
             let total = images.len();
-            let mut ok_pairs: Vec<(std::path::PathBuf, std::path::PathBuf)> = Vec::new();
-            let mut errors = Vec::new();
+            if total >= 2 {
+                show_working_toast(
+                    app,
+                    &format!("Converting to {}", target.label()),
+                    &format!("Converting 0 of {total}…"),
+                );
+            }
+            let done_counter = AtomicUsize::new(0);
+            let results: Vec<_> = images
+                .par_iter()
+                .map(|src| {
+                    let options = ConvertOptions {
+                        quality: settings.output_quality,
+                        output_dir: output_dir_for_source(src, settings),
+                    };
+                    let res = convert_file_with_options(src, target, &options)
+                        .map(|out| (src.clone(), out))
+                        .map_err(|err| format!("{}: {err}", short_file_name(src)));
+                    if total >= 2 {
+                        let done = done_counter.fetch_add(1, Ordering::Relaxed) + 1;
+                        show_working_toast_throttled(
+                            app,
+                            &format!("Converting to {}", target.label()),
+                            &format!("Converted {done} of {total}…"),
+                            done == total,
+                        );
+                    }
+                    res
+                })
+                .collect();
 
-            for (idx, src) in images.iter().enumerate() {
-                if total >= 2 {
-                    show_working_toast(
-                        app,
-                        &format!("Converting to {}", target.label()),
-                        &format!("Converting {} of {total}…", idx + 1),
-                    );
-                }
-                let options = ConvertOptions {
-                    quality: settings.output_quality,
-                    output_dir: output_dir_for_source(src, settings),
-                };
-                match convert_file_with_options(src, target, &options) {
-                    Ok(out_path) => ok_pairs.push((src.clone(), out_path)),
-                    Err(err) => errors.push(format!("{}: {err}", short_file_name(src))),
+            let mut ok_pairs = Vec::new();
+            let mut errors = Vec::new();
+            for r in results {
+                match r {
+                    Ok(pair) => ok_pairs.push(pair),
+                    Err(e) => errors.push(e),
                 }
             }
 
@@ -609,6 +804,7 @@ fn execute_wheel_action<R: Runtime>(
                     theme: String::new(),
                     reveal_path: ok_paths.first().map(|p| p.to_string_lossy().into_owned()),
                     persistent: false,
+                    action: None,
                 }
             } else if !ok_paths.is_empty() {
                 ToastPayload {
@@ -623,6 +819,7 @@ fn execute_wheel_action<R: Runtime>(
                     theme: String::new(),
                     reveal_path: ok_paths.first().map(|p| p.to_string_lossy().into_owned()),
                     persistent: false,
+                    action: None,
                 }
             } else {
                 ToastPayload {
@@ -632,29 +829,48 @@ fn execute_wheel_action<R: Runtime>(
                     theme: String::new(),
                     reveal_path: None,
                     persistent: false,
+                    action: None,
                 }
             }
         }
         WheelAction::Resize(preset) => {
             let total = images.len();
-            let mut ok_paths: Vec<std::path::PathBuf> = Vec::new();
-            let mut errors = Vec::new();
+            if total >= 2 {
+                show_working_toast(
+                    app,
+                    &format!("Resizing to {}", preset.label()),
+                    &format!("Resizing 0 of {total}…"),
+                );
+            }
+            let done_counter = AtomicUsize::new(0);
+            let results: Vec<_> = images
+                .par_iter()
+                .map(|src| {
+                    let options = ConvertOptions {
+                        quality: settings.output_quality,
+                        output_dir: output_dir_for_source(src, settings),
+                    };
+                    let res = resize_file_with_options(src, preset, &options)
+                        .map_err(|err| format!("{}: {err}", short_file_name(src)));
+                    if total >= 2 {
+                        let done = done_counter.fetch_add(1, Ordering::Relaxed) + 1;
+                        show_working_toast_throttled(
+                            app,
+                            &format!("Resizing to {}", preset.label()),
+                            &format!("Resized {done} of {total}…"),
+                            done == total,
+                        );
+                    }
+                    res
+                })
+                .collect();
 
-            for (idx, src) in images.iter().enumerate() {
-                if total >= 2 {
-                    show_working_toast(
-                        app,
-                        &format!("Resizing to {}", preset.label()),
-                        &format!("Resizing {} of {total}…", idx + 1),
-                    );
-                }
-                let options = ConvertOptions {
-                    quality: settings.output_quality,
-                    output_dir: output_dir_for_source(src, settings),
-                };
-                match resize_file_with_options(src, preset, &options) {
-                    Ok(out_path) => ok_paths.push(out_path),
-                    Err(err) => errors.push(format!("{}: {err}", short_file_name(src))),
+            let mut ok_paths = Vec::new();
+            let mut errors = Vec::new();
+            for r in results {
+                match r {
+                    Ok(p) => ok_paths.push(p),
+                    Err(e) => errors.push(e),
                 }
             }
 
@@ -678,6 +894,7 @@ fn execute_wheel_action<R: Runtime>(
                     theme: String::new(),
                     reveal_path: ok_paths.first().map(|p| p.to_string_lossy().into_owned()),
                     persistent: false,
+                    action: None,
                 }
             } else if !ok_paths.is_empty() {
                 ToastPayload {
@@ -692,6 +909,7 @@ fn execute_wheel_action<R: Runtime>(
                     theme: String::new(),
                     reveal_path: ok_paths.first().map(|p| p.to_string_lossy().into_owned()),
                     persistent: false,
+                    action: None,
                 }
             } else {
                 ToastPayload {
@@ -701,6 +919,88 @@ fn execute_wheel_action<R: Runtime>(
                     theme: String::new(),
                     reveal_path: None,
                     persistent: false,
+                    action: None,
+                }
+            }
+        }
+        WheelAction::StripExif => {
+            let total = images.len();
+            if total >= 2 {
+                show_working_toast(app, "Stripping EXIF", &format!("Cleaning 0 of {total}…"));
+            }
+            let done_counter = AtomicUsize::new(0);
+            let results: Vec<_> = images
+                .par_iter()
+                .map(|src| {
+                    let options = ConvertOptions {
+                        quality: settings.output_quality,
+                        output_dir: output_dir_for_source(src, settings),
+                    };
+                    let res = strip_metadata_with_options(src, &options)
+                        .map_err(|err| format!("{}: {err}", short_file_name(src)));
+                    if total >= 2 {
+                        let done = done_counter.fetch_add(1, Ordering::Relaxed) + 1;
+                        show_working_toast_throttled(
+                            app,
+                            "Stripping EXIF",
+                            &format!("Cleaned {done} of {total}…"),
+                            done == total,
+                        );
+                    }
+                    res
+                })
+                .collect();
+
+            let mut ok_paths = Vec::new();
+            let mut errors = Vec::new();
+            for r in results {
+                match r {
+                    Ok(p) => ok_paths.push(p),
+                    Err(e) => errors.push(e),
+                }
+            }
+
+            if errors.is_empty() {
+                let detail = if ok_paths.len() == 1 {
+                    let name = short_file_name(&ok_paths[0]);
+                    if dest_note.is_empty() {
+                        name.to_string()
+                    } else {
+                        format!("{dest_note}{name}")
+                    }
+                } else if dest_note.is_empty() {
+                    format!("Cleaned {} files in the same folder", ok_paths.len())
+                } else {
+                    format!("Cleaned {} files to {dest_note}", ok_paths.len())
+                };
+                ToastPayload {
+                    kind: "success".to_string(),
+                    title: "Stripped EXIF metadata".to_string(),
+                    detail,
+                    theme: String::new(),
+                    reveal_path: ok_paths.first().map(|p| p.to_string_lossy().into_owned()),
+                    persistent: false,
+                    action: None,
+                }
+            } else if !ok_paths.is_empty() {
+                ToastPayload {
+                    kind: "info".to_string(),
+                    title: format!("Cleaned {}/{} files", ok_paths.len(), ok_paths.len() + errors.len()),
+                    detail: format_error_summary(&errors),
+                    theme: String::new(),
+                    reveal_path: ok_paths.first().map(|p| p.to_string_lossy().into_owned()),
+                    persistent: false,
+                    action: None,
+                }
+            } else {
+                ToastPayload {
+                    kind: "error".to_string(),
+                    title: "Failed to strip EXIF".to_string(),
+                    detail: format_error_summary(&errors),
+                    theme: String::new(),
+                    reveal_path: None,
+                    persistent: false,
+                    action: None,
                 }
             }
         }
@@ -729,6 +1029,7 @@ fn execute_wheel_action<R: Runtime>(
                         theme: String::new(),
                         reveal_path: Some(out_path.to_string_lossy().into_owned()),
                         persistent: false,
+                        action: None,
                     }
                 }
                 Err(err) => ToastPayload {
@@ -738,15 +1039,145 @@ fn execute_wheel_action<R: Runtime>(
                     theme: String::new(),
                     reveal_path: None,
                     persistent: false,
+                    action: None,
                 },
             }
         }
+        WheelAction::MergePdfs => {
+            show_working_toast(
+                app,
+                "Merging PDFs",
+                &format!("Combining {} PDF files…", pdfs.len()),
+            );
+            let options = ConvertOptions {
+                quality: settings.output_quality,
+                output_dir: pdfs
+                    .first()
+                    .and_then(|p| output_dir_for_source(p, settings)),
+            };
+            match merge_pdfs_with_options(pdfs, &options) {
+                Ok(out_path) => ToastPayload {
+                    kind: "success".to_string(),
+                    title: format!("Merged {} PDFs", pdfs.len()),
+                    detail: short_file_name(&out_path).to_string(),
+                    theme: String::new(),
+                    reveal_path: Some(out_path.to_string_lossy().into_owned()),
+                    persistent: false,
+                    action: None,
+                },
+                Err(err) => ToastPayload {
+                    kind: "error".to_string(),
+                    title: "Failed to merge PDFs".to_string(),
+                    detail: err.to_string(),
+                    theme: String::new(),
+                    reveal_path: None,
+                    persistent: false,
+                    action: None,
+                },
+            }
+        }
+        WheelAction::SplitPdf => {
+            let total = pdfs.len();
+            show_working_toast(
+                app,
+                "Splitting PDF",
+                if total == 1 {
+                    "Splitting pages…".to_string()
+                } else {
+                    format!("Splitting 0 of {total}…")
+                }
+                .as_str(),
+            );
+            let done_counter = AtomicUsize::new(0);
+            let results: Vec<_> = pdfs
+                .par_iter()
+                .map(|pdf_path| {
+                    let options = ConvertOptions {
+                        quality: settings.output_quality,
+                        output_dir: output_dir_for_source(pdf_path, settings),
+                    };
+                    let res = split_pdf_with_options(pdf_path, &options)
+                        .map_err(|err| format!("{}: {err}", short_file_name(pdf_path)));
+                    if total >= 2 {
+                        let done = done_counter.fetch_add(1, Ordering::Relaxed) + 1;
+                        show_working_toast_throttled(
+                            app,
+                            "Splitting PDF",
+                            &format!("Split {done} of {total}…"),
+                            done == total,
+                        );
+                    }
+                    res
+                })
+                .collect();
+
+            let mut total_pages = 0usize;
+            let mut last_dir: Option<std::path::PathBuf> = None;
+            let mut ok_count = 0usize;
+            let mut errors = Vec::new();
+            for r in results {
+                match r {
+                    Ok(report) => {
+                        ok_count += 1;
+                        total_pages += report.page_count;
+                        last_dir = Some(report.output_dir);
+                    }
+                    Err(e) => errors.push(e),
+                }
+            }
+
+            if errors.is_empty() {
+                let page_word = if total_pages == 1 { "page" } else { "pages" };
+                let detail = if ok_count == 1 {
+                    last_dir
+                        .as_ref()
+                        .map(|d| short_file_name(d).to_string())
+                        .unwrap_or_else(|| "Folder ready".to_string())
+                } else {
+                    format!("Split {ok_count} PDFs ({total_pages} {page_word})")
+                };
+                ToastPayload {
+                    kind: "success".to_string(),
+                    title: format!("Split into {total_pages} {page_word}"),
+                    detail,
+                    theme: String::new(),
+                    reveal_path: last_dir.map(|d| d.to_string_lossy().into_owned()),
+                    persistent: false,
+                    action: None,
+                }
+            } else if ok_count > 0 {
+                ToastPayload {
+                    kind: "info".to_string(),
+                    title: format!("Split {ok_count}/{} PDFs", ok_count + errors.len()),
+                    detail: format_error_summary(&errors),
+                    theme: String::new(),
+                    reveal_path: last_dir.map(|d| d.to_string_lossy().into_owned()),
+                    persistent: false,
+                    action: None,
+                }
+            } else {
+                ToastPayload {
+                    kind: "error".to_string(),
+                    title: "Failed to split PDF".to_string(),
+                    detail: format_error_summary(&errors),
+                    theme: String::new(),
+                    reveal_path: None,
+                    persistent: false,
+                    action: None,
+                }
+            }
+        }
         WheelAction::MergeZip => {
-            if all_files.len() >= 2 {
+            if has_dirs || all_files.len() >= 2 {
                 show_working_toast(
                     app,
                     "Creating ZIP",
-                    &format!("Packing {} files…", all_files.len()),
+                    if has_dirs && all_files.len() == 1 {
+                        "Packing folder…".to_string()
+                    } else {
+                        format!("Packing {} items…", all_files.len())
+                    }
+                    .as_str(),
                 );
             }
             let options = ConvertOptions {
@@ -758,14 +1189,22 @@ fn execute_wheel_action<R: Runtime>(
             match merge_selected_files_zip(all_files, &options) {
                 Ok(out_path) => {
                     let name = short_file_name(&out_path);
-                    let file_word = if all_files.len() == 1 { "file" } else { "files" };
+                    let title = if has_dirs && all_files.len() == 1 {
+                        "Created ZIP (folder)".to_string()
+                    } else if has_dirs {
+                        format!("Created ZIP ({} items)", all_files.len())
+                    } else {
+                        let file_word = if all_files.len() == 1 { "file" } else { "files" };
+                        format!("Created ZIP ({} {file_word})", all_files.len())
+                    };
                     ToastPayload {
                         kind: "success".to_string(),
-                        title: format!("Created ZIP ({} {file_word})", all_files.len()),
+                        title,
                         detail: name.to_string(),
                         theme: String::new(),
                         reveal_path: Some(out_path.to_string_lossy().into_owned()),
                         persistent: false,
+                        action: None,
                     }
                 }
                 Err(err) => ToastPayload {
@@ -775,6 +1214,7 @@ fn execute_wheel_action<R: Runtime>(
                     theme: String::new(),
                     reveal_path: None,
                     persistent: false,
+                    action: None,
                 },
             }
         }
@@ -785,33 +1225,51 @@ fn execute_wheel_action<R: Runtime>(
                 ExtractMode::Here
             };
             let total = zips.len();
+            show_working_toast(
+                app,
+                "Extracting ZIP",
+                if total == 1 {
+                    "Extracting archive…".to_string()
+                } else {
+                    format!("Extracting 0 of {total}…")
+                }
+                .as_str(),
+            );
+            let done_counter = AtomicUsize::new(0);
+            let results: Vec<_> = zips
+                .par_iter()
+                .map(|archive| {
+                    let options = ConvertOptions {
+                        quality: settings.output_quality,
+                        output_dir: output_dir_for_source(archive, settings),
+                    };
+                    let res = extract_zip_with_options(archive, mode, &options)
+                        .map_err(|err| format!("{}: {err}", short_file_name(archive)));
+                    if total >= 2 {
+                        let done = done_counter.fetch_add(1, Ordering::Relaxed) + 1;
+                        show_working_toast_throttled(
+                            app,
+                            "Extracting ZIP",
+                            &format!("Extracted {done} of {total}…"),
+                            done == total,
+                        );
+                    }
+                    res
+                })
+                .collect();
+
             let mut total_files_extracted = 0usize;
             let mut last_dir: Option<std::path::PathBuf> = None;
             let mut ok_count = 0usize;
             let mut errors = Vec::new();
-
-            for (idx, archive) in zips.iter().enumerate() {
-                show_working_toast(
-                    app,
-                    "Extracting ZIP",
-                    if total == 1 {
-                        "Extracting archive…".to_string()
-                    } else {
-                        format!("Extracting {} of {total}…", idx + 1)
-                    }
-                    .as_str(),
-                );
-                let options = ConvertOptions {
-                    quality: settings.output_quality,
-                    output_dir: output_dir_for_source(archive, settings),
-                };
-                match extract_zip_with_options(archive, mode, &options) {
+            for r in results {
+                match r {
                     Ok(report) => {
                         ok_count += 1;
                         total_files_extracted += report.file_count;
                         last_dir = Some(report.output_dir);
                     }
-                    Err(err) => errors.push(format!("{}: {err}", short_file_name(archive))),
+                    Err(e) => errors.push(e),
                 }
             }
 
@@ -841,6 +1299,7 @@ fn execute_wheel_action<R: Runtime>(
                     theme: String::new(),
                     reveal_path: last_dir.map(|d| d.to_string_lossy().into_owned()),
                     persistent: false,
+                    action: None,
                 }
             } else if ok_count > 0 {
                 ToastPayload {
@@ -850,6 +1309,7 @@ fn execute_wheel_action<R: Runtime>(
                     theme: String::new(),
                     reveal_path: last_dir.map(|d| d.to_string_lossy().into_owned()),
                     persistent: false,
+                    action: None,
                 }
             } else {
                 ToastPayload {
@@ -859,6 +1319,7 @@ fn execute_wheel_action<R: Runtime>(
                     theme: String::new(),
                     reveal_path: None,
                     persistent: false,
+                    action: None,
                 }
             }
         }
@@ -876,9 +1337,12 @@ fn show_toast<R: Runtime>(app: &AppHandle<R>, mut payload: ToastPayload) {
     }
 
     if let Some(toast) = app.get_webview_window("toast") {
-        position_toast_window(&toast);
-        let _ = toast.set_ignore_cursor_events(payload.reveal_path.is_none());
-        let _ = toast.show();
+        let clickable = payload.reveal_path.is_some() || payload.action.is_some();
+        let _ = toast.set_ignore_cursor_events(!clickable);
+        if !TOAST_VISIBLE.swap(true, Ordering::AcqRel) {
+            position_toast_window(&toast);
+            let _ = toast.show();
+        }
         let _ = toast.emit("toast:show", payload);
     }
 }
